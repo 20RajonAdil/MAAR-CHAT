@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { supabase } from './supabase'
+import { supabase, configured } from './supabase'
 import Chat, { Profile } from './Chat'
 
 export default function App() {
@@ -11,6 +11,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    if (!configured) return
     (async () => {
       const { data: { session } } = await supabase.auth.getSession()
       if (session) {
@@ -41,6 +42,9 @@ export default function App() {
     setMe(data as Profile); setStep('chat')
   }
 
+  if (!configured) return (
+    <main className="welcome"><img src="/logo.svg" alt="MAAR Chat logo" width={72} height={72} /><h1>MAAR Chat</h1>
+      <p>Setup needed: add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then rebuild.</p></main>)
   if (step === 'loading') return <main className="welcome"><img src="/logo.svg" alt="MAAR Chat" width={72} height={72} /></main>
   if (step === 'chat' && me) return <Chat me={me} />
   return (
