@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
+import Call from './Call'
 
 export type Profile = { id: string; numeric_id: number; display_name: string }
 type Msg = { id: string; sender_id: string; body: string | null; edited_at: string | null; deleted_at: string | null; created_at: string; conversation_id: string }
@@ -71,6 +72,7 @@ export default function Chat({ me }: { me: Profile }) {
         <span className="me">{me.display_name} · ID {me.numeric_id}
           <button className="ghost" onClick={() => navigator.clipboard.writeText(String(me.numeric_id))}>Copy ID</button></span>
       </header>
+      <Call me={me} />
       <ul className="list" aria-live="polite">
         {msgs.map(m => {
           const mine = m.sender_id === me.id
