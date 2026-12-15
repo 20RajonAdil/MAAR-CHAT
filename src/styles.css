@@ -10,3 +10,19 @@ button{padding:14px;border:0;border-radius:10px;background:var(--red);color:#fff
 button:disabled{opacity:.5}
 .err{color:#ff8a93;min-height:1.2em;margin:0}
 footer{position:fixed;bottom:12px;font-size:.8rem;color:#aaa}
+input.plain{letter-spacing:normal}
+.chat{height:100dvh;display:flex;flex-direction:column;max-width:760px;margin:auto}
+.chat header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #2a2a2a}
+.me{margin-left:auto;font-size:.8rem;color:#bbb;display:flex;align-items:center;gap:6px}
+.list{flex:1;overflow-y:auto;list-style:none;margin:0;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:82%;background:#1a1a1a;border-radius:12px;padding:8px 12px;align-self:flex-start}
+.msg.mine{align-self:flex-end;background:#3a0f14;border:1px solid var(--red)}
+.msg p{margin:2px 0;word-break:break-word;white-space:pre-wrap}
+.meta{font-size:.75rem;color:#bbb}.meta time{margin-left:6px}
+.gone{color:#999}
+.acts{display:flex;gap:4px;margin-top:4px}
+button.ghost{background:transparent;color:#ddd;border:1px solid #444;padding:4px 8px;font-size:.75rem;font-weight:500}
+.edit{display:flex;gap:6px}.edit input{flex:1;letter-spacing:normal;padding:8px}.edit button{padding:6px 10px}
+.bar{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #2a2a2a}
+.bar input{flex:1;letter-spacing:normal}
+.chat .err{padding:0 14px}
