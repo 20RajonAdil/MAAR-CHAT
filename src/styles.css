@@ -103,3 +103,13 @@ small,time{color:var(--muted);font-size:.78rem}
 .members li button{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border:0;background:transparent;color:inherit;border-radius:10px;min-height:52px;text-align:left}
 .members li button:hover,.chatitem:hover{background:#1f1f1f}
 .members{flex:0 1 auto;max-height:38%}
+.att{margin:2px 0 4px;max-width:100%}
+.attimg{display:block;max-width:100%;max-height:320px;border-radius:8px;background:#000}
+.attph{width:220px;height:140px;display:grid;place-items:center;background:#111;border-radius:8px;color:var(--muted)}
+.attinfo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:.85rem}
+.attname{overflow-wrap:anywhere;max-width:220px}
+.att.file{display:flex;gap:10px;align-items:center;min-width:min(260px,70vw);background:#00000040;border-radius:10px;padding:8px}
+.fileicon{flex:none;width:44px;height:52px;border-radius:8px;background:#333;display:grid;place-items:center;font-size:.7rem;font-weight:700}
+.uploads{list-style:none;margin:0;padding:6px 14px;background:#1a1a1a;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.uploads li{display:flex;align-items:center;gap:8px;font-size:.85rem}.uploads li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uploads progress{width:120px;accent-color:var(--red)}

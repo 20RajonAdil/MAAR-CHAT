@@ -1,0 +1,2 @@
+-- Applied to the project via Supabase MCP as migration "attachments": private 'attachments' bucket (50 MB limit),
+-- attachments table, and RLS so only people with access to a conversation can read or upload its files.
