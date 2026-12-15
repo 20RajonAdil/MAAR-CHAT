@@ -113,3 +113,22 @@ small,time{color:var(--muted);font-size:.78rem}
 .uploads{list-style:none;margin:0;padding:6px 14px;background:#1a1a1a;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .uploads li{display:flex;align-items:center;gap:8px;font-size:.85rem}.uploads li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .uploads progress{width:120px;accent-color:var(--red)}
+.av img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.avbtn,.headbtn{background:transparent;border:0;color:inherit;padding:0;display:flex;align-items:center;gap:12px;text-align:left}
+.headbtn{flex:1;min-width:0;min-height:44px}
+button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8rem;font-weight:700;color:#ff8a93;display:block;margin-bottom:2px;cursor:pointer}
+.overlay{position:fixed;inset:0;z-index:50;background:#000b;display:grid;place-items:center;padding:16px}
+.sheet{position:relative;background:#181818;border:1px solid var(--line);border-radius:18px;width:min(420px,100%);max-height:92dvh;overflow:auto;padding:24px 20px calc(20px + var(--sab));text-align:center}
+.sheet .close{position:absolute;top:8px;right:8px}
+.bigav{width:132px;height:132px;border-radius:50%;margin:8px auto 12px;background:var(--red);display:grid;place-items:center;font-size:3.4rem;font-weight:700;overflow:hidden}
+.bigav img{width:100%;height:100%;object-fit:cover}
+.sheet h2{margin:4px 0}.status{color:#35d07f;margin:0 0 10px}
+.photoacts{display:flex;gap:8px;justify-content:center;margin-bottom:12px}.filebtn{display:inline-grid;place-items:center;cursor:pointer}
+.pform{display:flex;flex-direction:column;gap:10px;text-align:left}
+.pform label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:#ccc}
+.pform input{padding:12px;border-radius:10px;border:1px solid #444;background:#111;color:#fff;font-size:16px}
+.save{margin-top:12px;width:100%;padding:13px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:700;min-height:48px}
+.save:disabled{opacity:.5}
+.okmsg{color:#35d07f;margin:8px 0 0}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;text-align:left;margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.facts dt{color:var(--muted)}.facts dd{margin:0}

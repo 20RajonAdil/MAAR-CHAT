@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Call from './Call'
+import { Avatar, Prof, ProfileSheet } from './Profile'
 import { Att, AttView, MAX_BYTES, isImg, isVid, uploadFile } from './Attachments'
 
 export type Profile = { id: string; numeric_id: number; display_name: string }
@@ -14,9 +15,6 @@ const dayLabel = (s: string) => {
   return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 }
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-const Avatar = ({ name, online }: { name: string; online?: boolean }) => (
-  <span className="av" aria-hidden>{name.slice(0, 1).toUpperCase()}{online && <i className="dot" />}</span>)
-
 export default function Chat({ me }: { me: Profile }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -27,6 +25,8 @@ export default function Chat({ me }: { me: Profile }) {
   const [seen, setSeen] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem('maar_seen') || '{}') } catch { return {} } })
   const [idInput, setIdInput] = useState('')
   const [startErr, setStartErr] = useState('')
+  const [profs, setProfs] = useState<Record<string, Prof>>({})
+  const [sheet, setSheet] = useState<string | null>(null)
   const [atts, setAtts] = useState<Att[]>([])
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [uploads, setUploads] = useState<{ id: string; name: string; pct: number }[]>([])
@@ -43,8 +43,9 @@ export default function Chat({ me }: { me: Profile }) {
     const [{ data: cs }, { data: mem }, { data: p }] = await Promise.all([
       supabase.from('conversations').select('id, kind'),
       supabase.from('conversation_members').select('conversation_id, user_id'),
-      supabase.from('profiles').select('id, display_name, numeric_id'),
+      supabase.from('profiles').select('id, display_name, numeric_id, avatar_url, about, location, created_at'),
     ])
+    setProfs(Object.fromEntries((p ?? []).map(x => [x.id, x as Prof])))
     setNames(Object.fromEntries((p ?? []).map(x => [x.id, x.display_name])))
     setNums(Object.fromEntries((p ?? []).map(x => [x.id, x.numeric_id])))
     const list: Conv[] = (cs ?? []).map(c => ({ id: c.id, kind: c.kind, other: (mem ?? []).find(x => x.conversation_id === c.id && x.user_id !== me.id)?.user_id }))
@@ -76,6 +77,10 @@ export default function Chat({ me }: { me: Profile }) {
           () => loadConvs())
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'attachments' },
           ({ new: n }) => setAtts(cur => cur.some(x => x.id === (n as Att).id) ? cur : [...cur, n as Att]))
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, ({ new: n }) => {
+          const x = n as Prof
+          setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name }))
+        })
         .subscribe()
       const pr = supabase.channel('online', { config: { presence: { key: me.id } } })
       pr.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(pr.presenceState()))))
@@ -162,6 +167,7 @@ export default function Chat({ me }: { me: Profile }) {
     if (error) setErr('Delete failed. Try again.')
   }
 
+  const myName = names[me.id] ?? me.display_name
   const activeConv = convs.find(c => c.id === active)
   const isShared = activeConv?.kind !== 'private'
   const title = isShared ? 'MAAR Room' : names[activeConv?.other ?? ''] ?? 'Member'
@@ -177,8 +183,8 @@ export default function Chat({ me }: { me: Profile }) {
     <div className="app" data-view={view}>
       <aside className="side">
         <div className="sidehead">
-          <Avatar name={me.display_name} />
-          <div className="grow"><b>{me.display_name}</b><small>ID {me.numeric_id}</small></div>
+          <button className="avbtn" onClick={() => setSheet(me.id)} aria-label="Open my profile"><Avatar name={myName} url={profs[me.id]?.avatar_url} /></button>
+          <div className="grow"><b>{myName}</b><small>ID {me.numeric_id}</small></div>
           <button className="ghost" onClick={() => navigator.clipboard.writeText(String(me.numeric_id))}>Copy ID</button>
         </div>
         <form className="findid" onSubmit={e => { e.preventDefault(); if (/^\d+$/.test(idInput.trim())) startChat(Number(idInput.trim())); else setStartErr('Enter a numeric ID.') }}>
@@ -192,7 +198,7 @@ export default function Chat({ me }: { me: Profile }) {
             const l = lastOf(c.id), n = unread(c.id), nm = c.kind === 'shared' ? 'MAAR Room' : names[c.other ?? ''] ?? 'Member'
             return (
               <li key={c.id}><button className={`chatitem ${c.id === active ? 'active' : ''}`} onClick={() => { setActive(c.id); setView('chat') }}>
-                {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} online={online.has(c.other ?? '')} />}
+                {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} url={profs[c.other ?? '']?.avatar_url} online={online.has(c.other ?? '')} />}
                 <div className="grow"><b>{nm}</b><small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? '📎 File'}` : 'No messages yet'}</small></div>
                 <div className="meta2">{l && <time>{time(l.created_at)}</time>}{n > 0 && c.id !== active && <span className="badge" aria-label={`${n} unread`}>{n}</span>}</div>
               </button></li>)
@@ -201,8 +207,8 @@ export default function Chat({ me }: { me: Profile }) {
         <h2>Members · {online.size} online</h2>
         <ul className="members">
           {members.map(([id, n]) => (
-            <li key={id}><button onClick={() => nums[id] && startChat(nums[id])} aria-label={`Message ${n}`}>
-              <Avatar name={n} online={online.has(id)} /><span>{n}<small> · ID {nums[id]}</small></span>
+            <li key={id}><button onClick={() => setSheet(id)} aria-label={`View ${n}'s profile`}>
+              <Avatar name={n} url={profs[id]?.avatar_url} online={online.has(id)} /><span>{n}<small> · ID {nums[id]}</small></span>
               <small>{online.has(id) ? 'online' : 'offline'}</small></button></li>))}
         </ul>
         <footer className="credit">MAAR Chat — Created and Developed by Md Adil Rajon</footer>
@@ -213,8 +219,10 @@ export default function Chat({ me }: { me: Profile }) {
           <button className="icon back" aria-label="Back to chats and members" onClick={() => setView('side')}>
             <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} />}
-          <div className="grow"><b>{title}</b><small>{sub}</small></div>
+          <button className="headbtn" onClick={() => !isShared && activeConv?.other && setSheet(activeConv.other)} aria-label={isShared ? title : `View ${title}'s profile`}>
+            {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
+            <div className="grow"><b>{title}</b><small>{sub}</small></div>
+          </button>
           {active && <Call key={active} me={me} convId={active} />}
         </header>
 
@@ -228,7 +236,7 @@ export default function Chat({ me }: { me: Profile }) {
                 {newDay && <div className="day"><span>{dayLabel(m.created_at)}</span></div>}
                 <div className={`row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''}`}>
                   <div className="bubble">
-                    {!mine && first && isShared && <b className="who">{names[m.sender_id] ?? 'Member'}</b>}
+                    {!mine && first && isShared && <button className="who" onClick={() => setSheet(m.sender_id)}>{names[m.sender_id] ?? 'Member'}</button>}
                     {!m.deleted_at && atts.filter(a => a.message_id === m.id).map(a => <AttView key={a.id} a={a} url={urls[a.id]} />)}
                     {m.deleted_at ? <i className="gone">🚫 This message was deleted</i>
                       : editing === m.id ? (
@@ -269,6 +277,10 @@ export default function Chat({ me }: { me: Profile }) {
           </button>
         </form>
       </section>
+      {sheet && profs[sheet] && (
+        <ProfileSheet key={sheet} p={profs[sheet]} isMe={sheet === me.id} online={online.has(sheet)} onClose={() => setSheet(null)}
+          onMessage={() => { const n = profs[sheet].numeric_id; setSheet(null); startChat(n) }}
+          onSaved={x => { setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })) }} />)}
     </div>
   )
 }
