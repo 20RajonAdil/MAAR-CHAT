@@ -125,10 +125,12 @@ export default function Call({ me }: { me: Profile }) {
   return (
     <>
       {!joined && (
-        <div className="callbar">
-          {others.length > 0 && <span>Call in progress ({others.length} in call)</span>}
-          <button className="ghost" onClick={() => join(false)}>{others.length ? 'Join audio' : 'Audio call'}</button>
-          <button className="ghost" onClick={() => join(true)}>{others.length ? 'Join video' : 'Video call'}</button>
+        <div className="callbtns">
+          {others.length > 0 && <span className="live">Call live · {others.length}</span>}
+          <button className="icon" aria-label={others.length ? 'Join audio call' : 'Start audio call'} onClick={() => join(false)}>
+            <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2a1 1 0 011-.25c1.1.37 2.3.57 3.6.57a1 1 0 011 1V20a1 1 0 01-1 1C10.6 21 3 13.4 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.3.2 2.5.57 3.6a1 1 0 01-.25 1z" fill="currentColor" /></svg></button>
+          <button className="icon" aria-label={others.length ? 'Join video call' : 'Start video call'} onClick={() => join(true)}>
+            <svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-2.5l5 3.5V7l-5 3.5z" fill="currentColor" /></svg></button>
         </div>
       )}
       {err && <p role="alert" className="err callerr">{err}</p>}
