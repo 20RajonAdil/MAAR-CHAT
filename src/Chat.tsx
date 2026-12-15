@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import Call from './Call'
 
 export type Profile = { id: string; numeric_id: number; display_name: string }
+type Conv = { id: string; kind: 'shared' | 'private'; other?: string }
 type Msg = { id: string; sender_id: string; body: string | null; edited_at: string | null; deleted_at: string | null; created_at: string; conversation_id: string }
 
 const dayLabel = (s: string) => {
@@ -19,7 +20,12 @@ export default function Chat({ me }: { me: Profile }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
   const [online, setOnline] = useState<Set<string>>(new Set([me.id]))
-  const [room, setRoom] = useState('')
+  const [convs, setConvs] = useState<Conv[]>([])
+  const [active, setActive] = useState('')
+  const [nums, setNums] = useState<Record<string, number>>({})
+  const [seen, setSeen] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem('maar_seen') || '{}') } catch { return {} } })
+  const [idInput, setIdInput] = useState('')
+  const [startErr, setStartErr] = useState('')
   const [text, setText] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -28,28 +34,39 @@ export default function Chat({ me }: { me: Profile }) {
   const [err, setErr] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
 
+  async function loadConvs() {
+    const [{ data: cs }, { data: mem }, { data: p }] = await Promise.all([
+      supabase.from('conversations').select('id, kind'),
+      supabase.from('conversation_members').select('conversation_id, user_id'),
+      supabase.from('profiles').select('id, display_name, numeric_id'),
+    ])
+    setNames(Object.fromEntries((p ?? []).map(x => [x.id, x.display_name])))
+    setNums(Object.fromEntries((p ?? []).map(x => [x.id, x.numeric_id])))
+    const list: Conv[] = (cs ?? []).map(c => ({ id: c.id, kind: c.kind, other: (mem ?? []).find(x => x.conversation_id === c.id && x.user_id !== me.id)?.user_id }))
+    setConvs(list)
+    return list
+  }
+
   useEffect(() => {
     const subs: ReturnType<typeof supabase.channel>[] = []
     ;(async () => {
-      const { data: c } = await supabase.from('conversations').select('id').eq('kind', 'shared').limit(1).single()
-      if (!c) return setErr('Shared room not found.')
-      setRoom(c.id)
-      const [{ data: m }, { data: p }] = await Promise.all([
-        supabase.from('messages').select('*').eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(100),
-        supabase.from('profiles').select('id, display_name'),
-      ])
+      const list = await loadConvs()
+      const shared = list.find(c => c.kind === 'shared')
+      if (!shared) return setErr('Shared room not found.')
+      setActive(shared.id)
+      const { data: m } = await supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(500)
       setMsgs((m ?? []).reverse())
-      setNames(Object.fromEntries((p ?? []).map(x => [x.id, x.display_name])))
-      const ch = supabase.channel('room-' + c.id)
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${c.id}` },
+      const ch = supabase.channel('msgs-' + me.id)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
           async ({ new: n }) => {
             const m = n as Msg
             setMsgs(cur => cur.some(x => x.id === m.id) ? cur : [...cur, m])
-            const { data } = await supabase.from('profiles').select('id, display_name').eq('id', m.sender_id).single()
-            if (data) setNames(cur => ({ ...cur, [data.id]: data.display_name }))
+            if (!names[m.sender_id]) loadConvs()
           })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `conversation_id=eq.${c.id}` },
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' },
           ({ new: n }) => setMsgs(cur => cur.map(x => x.id === (n as Msg).id ? (n as Msg) : x)))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${me.id}` },
+          () => loadConvs())
         .subscribe()
       const pr = supabase.channel('online', { config: { presence: { key: me.id } } })
       pr.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(pr.presenceState()))))
@@ -59,14 +76,31 @@ export default function Chat({ me }: { me: Profile }) {
     return () => subs.forEach(s => supabase.removeChannel(s))
   }, [])
 
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs.length, view])
+  useEffect(() => { // mark the open chat as read, and start unknown chats at "read"
+    const next = { ...seen }; let changed = false
+    const now = new Date().toISOString()
+    for (const c of convs) if (c.id === active || !next[c.id]) { next[c.id] = now; changed = true }
+    if (changed) { setSeen(next); localStorage.setItem('maar_seen', JSON.stringify(next)) }
+  }, [active, convs.length, msgs.length, view])
+
+  async function startChat(numeric: number) {
+    setStartErr('')
+    const { data, error } = await supabase.rpc('open_private_chat', { other_numeric_id: numeric })
+    if (error || !data) {
+      const t = error?.message ?? ''
+      return setStartErr(t.includes('not found') ? 'No member has that ID.' : t.includes('yourself') ? 'That is your own ID.' : 'Could not open the chat. Try again.')
+    }
+    await loadConvs(); setActive(data as string); setView('chat'); setIdInput('')
+  }
+
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs.length, view, active])
 
   async function send(e: React.FormEvent) {
     e.preventDefault()
     const body = text.trim()
-    if (!body || !room) return
+    if (!body || !active) return
     setText(''); setErr('')
-    const { error } = await supabase.from('messages').insert({ conversation_id: room, sender_id: me.id, body })
+    const { error } = await supabase.from('messages').insert({ conversation_id: active, sender_id: me.id, body })
     if (error) { setErr('Message not sent. Try again.'); setText(body) }
   }
   async function saveEdit(id: string) {
@@ -82,8 +116,15 @@ export default function Chat({ me }: { me: Profile }) {
     if (error) setErr('Delete failed. Try again.')
   }
 
-  const last = [...msgs].reverse().find(m => !m.deleted_at)
-  const members = Object.entries(names).sort((a, b) => Number(online.has(b[0])) - Number(online.has(a[0])) || a[1].localeCompare(b[1]))
+  const activeConv = convs.find(c => c.id === active)
+  const isShared = activeConv?.kind !== 'private'
+  const title = isShared ? 'MAAR Room' : names[activeConv?.other ?? ''] ?? 'Member'
+  const sub = isShared ? `${online.size} online` : online.has(activeConv?.other ?? '') ? 'online' : 'offline'
+  const shown = msgs.filter(m => m.conversation_id === active)
+  const lastOf = (id: string) => [...msgs].reverse().find(m => m.conversation_id === id && !m.deleted_at)
+  const unread = (id: string) => msgs.filter(m => m.conversation_id === id && m.sender_id !== me.id && !m.deleted_at && m.created_at > (seen[id] ?? '9')).length
+  const ordered = [...convs].sort((a, b) => (a.kind === 'shared' ? -1 : b.kind === 'shared' ? 1 : (lastOf(b.id)?.created_at ?? '').localeCompare(lastOf(a.id)?.created_at ?? '')))
+  const members = Object.entries(names).filter(([id]) => id !== me.id).sort((a, b) => Number(online.has(b[0])) - Number(online.has(a[0])) || a[1].localeCompare(b[1]))
   const open = (m: Msg) => { setMenu(null); setEditing(m.id); setDraft(m.body ?? '') }
 
   return (
@@ -94,17 +135,29 @@ export default function Chat({ me }: { me: Profile }) {
           <div className="grow"><b>{me.display_name}</b><small>ID {me.numeric_id}</small></div>
           <button className="ghost" onClick={() => navigator.clipboard.writeText(String(me.numeric_id))}>Copy ID</button>
         </div>
-        <button className="chatitem active" onClick={() => setView('chat')}>
-          <img src="/logo.svg" alt="" width={48} height={48} />
-          <div className="grow"><b>MAAR Room</b>
-            <small>{last ? `${last.sender_id === me.id ? 'You' : names[last.sender_id] ?? 'Member'}: ${last.body}` : 'No messages yet'}</small></div>
-          {last && <time>{time(last.created_at)}</time>}
-        </button>
+        <form className="findid" onSubmit={e => { e.preventDefault(); if (/^\d+$/.test(idInput.trim())) startChat(Number(idInput.trim())); else setStartErr('Enter a numeric ID.') }}>
+          <input value={idInput} onChange={e => setIdInput(e.target.value)} inputMode="numeric" placeholder="Start a private chat by ID" aria-label="Member ID" />
+          <button className="ghost" disabled={!idInput.trim()}>Chat</button>
+        </form>
+        {startErr && <p role="alert" className="err pad">{startErr}</p>}
+        <h2>Chats</h2>
+        <ul className="chats">
+          {ordered.map(c => {
+            const l = lastOf(c.id), n = unread(c.id), nm = c.kind === 'shared' ? 'MAAR Room' : names[c.other ?? ''] ?? 'Member'
+            return (
+              <li key={c.id}><button className={`chatitem ${c.id === active ? 'active' : ''}`} onClick={() => { setActive(c.id); setView('chat') }}>
+                {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} online={online.has(c.other ?? '')} />}
+                <div className="grow"><b>{nm}</b><small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body}` : 'No messages yet'}</small></div>
+                <div className="meta2">{l && <time>{time(l.created_at)}</time>}{n > 0 && c.id !== active && <span className="badge" aria-label={`${n} unread`}>{n}</span>}</div>
+              </button></li>)
+          })}
+        </ul>
         <h2>Members · {online.size} online</h2>
         <ul className="members">
           {members.map(([id, n]) => (
-            <li key={id}><Avatar name={n} online={online.has(id)} /><span>{n}{id === me.id && ' (you)'}</span>
-              <small>{online.has(id) ? 'online' : 'offline'}</small></li>))}
+            <li key={id}><button onClick={() => nums[id] && startChat(nums[id])} aria-label={`Message ${n}`}>
+              <Avatar name={n} online={online.has(id)} /><span>{n}<small> · ID {nums[id]}</small></span>
+              <small>{online.has(id) ? 'online' : 'offline'}</small></button></li>))}
         </ul>
         <footer className="credit">MAAR Chat — Created and Developed by Md Adil Rajon</footer>
       </aside>
@@ -114,14 +167,14 @@ export default function Chat({ me }: { me: Profile }) {
           <button className="icon back" aria-label="Back to chats and members" onClick={() => setView('side')}>
             <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          <img src="/logo.svg" alt="" width={40} height={40} />
-          <div className="grow"><b>MAAR Room</b><small>{online.size} online</small></div>
-          <Call me={me} />
+          {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} />}
+          <div className="grow"><b>{title}</b><small>{sub}</small></div>
+          {active && <Call key={active} me={me} convId={active} />}
         </header>
 
         <ul className="list" aria-live="polite">
-          {msgs.map((m, i) => {
-            const prev = msgs[i - 1], mine = m.sender_id === me.id
+          {shown.map((m, i) => {
+            const prev = shown[i - 1], mine = m.sender_id === me.id
             const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString()
             const first = newDay || prev.sender_id !== m.sender_id || +new Date(m.created_at) - +new Date(prev.created_at) > 5 * 60000
             return (
@@ -129,7 +182,7 @@ export default function Chat({ me }: { me: Profile }) {
                 {newDay && <div className="day"><span>{dayLabel(m.created_at)}</span></div>}
                 <div className={`row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''}`}>
                   <div className="bubble">
-                    {!mine && first && <b className="who">{names[m.sender_id] ?? 'Member'}</b>}
+                    {!mine && first && isShared && <b className="who">{names[m.sender_id] ?? 'Member'}</b>}
                     {m.deleted_at ? <i className="gone">🚫 This message was deleted</i>
                       : editing === m.id ? (
                         <form className="edit" onSubmit={e => { e.preventDefault(); saveEdit(m.id) }} onKeyDown={e => e.key === 'Escape' && setEditing(null)}>
@@ -151,7 +204,7 @@ export default function Chat({ me }: { me: Profile }) {
                 </div>
               </li>)
           })}
-          {msgs.length === 0 && <li className="empty">No messages yet. Say hello to the room.</li>}
+          {shown.length === 0 && <li className="empty">No messages yet. Say hello.</li>}
           <div ref={bottom} />
         </ul>
 

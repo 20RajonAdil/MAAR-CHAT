@@ -24,7 +24,7 @@ function Tile({ stream, name, muted, video }: { stream?: MediaStream; name: stri
   )
 }
 
-export default function Call({ me }: { me: Profile }) {
+export default function Call({ me, convId }: { me: Profile; convId: string }) {
   const [roster, setRoster] = useState<Roster>({})
   const [joined, setJoined] = useState(false)
   const [withVideo, setWithVideo] = useState(false)
@@ -85,7 +85,7 @@ export default function Call({ me }: { me: Profile }) {
   }
 
   useEffect(() => {
-    const c = supabase.channel('call-shared', { config: { presence: { key: me.id } } })
+    const c = supabase.channel(`call-${convId}`, { config: { presence: { key: me.id } } })
     c.on('presence', { event: 'sync' }, () => {
       const st = c.presenceState() as Record<string, { name: string }[]>
       const r: Roster = {}
