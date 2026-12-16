@@ -25,7 +25,16 @@ jobs:
       - run: npx cap sync android
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          set +e
+          ./gradlew assembleDebug --stacktrace > ../gradle.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            msg=$(grep -A14 -m1 "What went wrong" ../gradle.log | tr '\n' ' ' | cut -c1-950)
+            [ -z "$msg" ] && msg=$(tail -15 ../gradle.log | tr '\n' ' ' | cut -c1-950)
+            echo "::error title=Gradle failed::$msg"
+          fi
+          exit $code
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk maar-chat.apk
       - uses: ncipollo/release-action@v1
         with:
