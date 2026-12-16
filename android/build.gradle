@@ -17,6 +17,9 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// Needed by the generated cordova plugins module (we use no Cordova plugins).
+ext { cdvPluginPostBuildExtras = [] }
+
 allprojects {
     repositories {
         google()
