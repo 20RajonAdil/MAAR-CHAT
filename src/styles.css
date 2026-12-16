@@ -159,3 +159,14 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .save.danger{background:#5a1017;border:1px solid var(--red)}
 .notice{position:fixed;z-index:45;left:12px;right:12px;bottom:calc(12px + var(--sab));max-width:560px;margin:auto;display:flex;gap:12px;align-items:center;background:#1d1d1d;border:1px solid var(--red);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px #000a;font-size:.9rem}
 .notice span{flex:1}
+
+/* ticks and typing */
+.ticks{display:inline-block;vertical-align:-1px;margin-left:4px;color:#ffffffa8}
+.ticks.read{color:#4fc3f7}
+.typing{color:#35d07f}
+.dots{display:inline-flex;gap:3px;margin-left:4px;vertical-align:middle}
+.dots i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+.dots.big{margin:6px 4px;color:#cfcfcf}.dots.big i{width:8px;height:8px}
+@keyframes blink{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.8}}

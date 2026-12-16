@@ -17,6 +17,16 @@ const dayLabel = (s: string) => {
   return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 }
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+function Ticks({ state }: { state: 'sent' | 'delivered' | 'read' }) {
+  const label = state === 'read' ? 'Read' : state === 'delivered' ? 'Delivered' : 'Sent'
+  return (
+    <svg className={`ticks ${state}`} viewBox="0 0 19 12" width="17" height="11" role="img" aria-label={label}>
+      <path d="M1.5 6.5l3.5 3.5L12 2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      {state !== 'sent' && <path d="M7 9.2l1 .9L16.5 2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>)
+}
+function Dots({ big }: { big?: boolean }) { return <span className={`dots ${big ? 'big' : ''}`} aria-hidden><i /><i /><i /></span> }
+
 export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -44,6 +54,10 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const [tab, setTab] = useState<'people' | 'chats'>('people')
   const [notice, setNotice] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
+  const [receipts, setReceipts] = useState<Record<string, Record<string, boolean>>>({}) // message -> person -> has read it
+  const [typing, setTyping] = useState<Record<string, Record<string, number>>>({}) // conversation -> person -> typing until
+  const typingCh = useRef<Record<string, ReturnType<typeof supabase.channel>>>({})
+  const lastTyping = useRef(0)
 
   async function loadConvs() {
     const [{ data: cs }, { data: mem }, { data: p }] = await Promise.all([
@@ -69,6 +83,8 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
       pickUpCall()
       const { data: m } = await supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(500)
       setMsgs((m ?? []).reverse())
+      const { data: rc } = await supabase.from('message_receipts').select('message_id, user_id, read_at').limit(10000)
+      setReceipts(Object.fromEntries((rc ?? []).reduce((mm, r) => { const o = mm.get(r.message_id) ?? {}; o[r.user_id] = !!r.read_at; return mm.set(r.message_id, o) }, new Map<string, Record<string, boolean>>())))
       const { data: at } = await supabase.from('attachments').select('*').order('created_at', { ascending: false }).limit(500)
       setAtts(((at ?? []) as Att[]).reverse())
       const ch = supabase.channel('msgs-' + me.id)
@@ -76,6 +92,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           async ({ new: n }) => {
             const m = n as Msg
             setMsgs(cur => cur.some(x => x.id === m.id) ? cur : [...cur, m])
+            setTyping(cur => cur[m.conversation_id]?.[m.sender_id] ? { ...cur, [m.conversation_id]: { ...cur[m.conversation_id], [m.sender_id]: 0 } } : cur)
             if (!names[m.sender_id]) loadConvs()
           })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' },
@@ -91,6 +108,11 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_events' }, ({ new: n }) => {
           const c = n as { id: string; conversation_id: string; caller_id: string; video: boolean }
           if (c.caller_id !== me.id) setIncoming(c)
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'message_receipts' }, ({ new: n }) => {
+          const r = n as { message_id: string; user_id: string; read_at: string | null }
+          if (!r.message_id) return
+          setReceipts(cur => ({ ...cur, [r.message_id]: { ...(cur[r.message_id] ?? {}), [r.user_id]: !!r.read_at } }))
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'profiles' }, ({ new: n }) => {
           const x = n as Prof // a new member joined: show them in People right away
@@ -147,6 +169,38 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
       if (data === true) setNotice(`You signed in on a new device (${deviceLabel()}). If this wasn't you, change your password in your profile.`)
     })
   }, [])
+
+  useEffect(() => { supabase.rpc('mark_delivered') }, [msgs.length]) // my app has received everything sent to me
+
+  useEffect(() => { // read = the chat is open on screen
+    const mark = () => {
+      const visible = document.visibilityState === 'visible' && (view === 'chat' || window.innerWidth >= 800)
+      if (active && visible) supabase.rpc('mark_read', { conv: active })
+    }
+    mark()
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
+  }, [active, view, msgs.length])
+
+  useEffect(() => { // one small "typing" channel per conversation (the conversation id is the secret)
+    for (const c of convs) {
+      if (typingCh.current[c.id]) continue
+      typingCh.current[c.id] = supabase.channel('typing:' + c.id)
+        .on('broadcast', { event: 'typing' }, ({ payload }) => {
+          const uid = String(payload?.uid ?? '')
+          if (!uid || uid === me.id) return
+          setTyping(cur => ({ ...cur, [c.id]: { ...(cur[c.id] ?? {}), [uid]: Date.now() + 4000 } }))
+          setTimeout(() => setTyping(cur => ({ ...cur })), 4100) // re-render so the indicator disappears
+        }).subscribe()
+    }
+  }, [convs.length])
+  useEffect(() => () => { Object.values(typingCh.current).forEach(ch => supabase.removeChannel(ch)); typingCh.current = {} }, [])
+
+  function iAmTyping() {
+    if (!active || Date.now() - lastTyping.current < 2500) return
+    lastTyping.current = Date.now()
+    typingCh.current[active]?.send({ type: 'broadcast', event: 'typing', payload: { uid: me.id } })
+  }
 
   useEffect(() => { // the open chat vanished (for example, the other member was deleted): go back to the shared room
     if (convs.length && !convs.some(c => c.id === active)) { const s = convs.find(c => c.kind === 'shared'); if (s) setActive(s.id) }
@@ -234,6 +288,22 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const isShared = activeConv?.kind !== 'private'
   const title = isShared ? 'MAAR Room' : names[activeConv?.other ?? ''] ?? 'Member'
   const sub = isShared ? `${online.size} online` : `${profs[activeConv?.other ?? '']?.username ? '@' + profs[activeConv?.other ?? ''].username + ' · ' : ''}${online.has(activeConv?.other ?? '') ? 'online' : 'offline'}`
+  const typers = (convId: string) => Object.entries(typing[convId] ?? {}).filter(([, until]) => until > Date.now()).map(([uid]) => uid)
+  const typingText = (c: Conv | undefined) => {
+    if (!c) return ''
+    const t = typers(c.id)
+    if (!t.length) return ''
+    return c.kind === 'private' ? 'typing' : t.length === 1 ? `${names[t[0]] ?? 'Someone'} is typing` : `${t.length} people are typing`
+  }
+  const tickOf = (m: Msg): 'sent' | 'delivered' | 'read' => {
+    const conv = convs.find(c => c.id === m.conversation_id)
+    const need = conv?.kind === 'private' ? 1 : Object.values(profs).filter(x => x.id !== m.sender_id && x.created_at <= m.created_at).length
+    const r = Object.values(receipts[m.id] ?? {})
+    if (need > 0 && r.filter(Boolean).length >= need) return 'read'
+    if (need > 0 && r.length >= need) return 'delivered'
+    return 'sent'
+  }
+  const activeTyping = typingText(activeConv)
   const shown = msgs.filter(m => m.conversation_id === active)
   const lastOf = (id: string) => [...msgs].reverse().find(m => m.conversation_id === id && !m.deleted_at)
   const unread = (id: string) => msgs.filter(m => m.conversation_id === id && m.sender_id !== me.id && !m.deleted_at && m.created_at > (seen[id] ?? '9')).length
@@ -270,12 +340,12 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           <ul className="people">
             <li><div className="prow"><button className="pmain" onClick={() => { if (sharedConv) { setActive(sharedConv.id); setView('chat') } }}>
               <img src="/logo.svg" alt="" width={48} height={48} style={{ borderRadius: '50%' }} />
-              <div className="grow"><b>MAAR Room</b><small>Group chat · {online.size} online</small></div></button></div></li>
+              <div className="grow"><b>MAAR Room</b>{sharedConv && typers(sharedConv.id).length ? <small className="typing">{typingText(sharedConv)}<Dots /></small> : <small>Group chat · {online.size} online</small>}</div></button></div></li>
             {people.map(p => (
               <li key={p.id}><div className="prow">
                 <button className="pmain" onClick={() => startChat(p.numeric_id)} aria-label={`Chat with ${p.display_name}, @${p.username}, ${online.has(p.id) ? 'online' : 'offline'}`}>
                   <Avatar name={p.display_name} url={p.avatar_url} online={online.has(p.id)} />
-                  <div className="grow"><b>{p.display_name}{p.is_admin && <span className="tag">admin</span>}</b><small>@{p.username} · {online.has(p.id) ? 'online' : 'offline'}</small></div>
+                  <div className="grow"><b>{p.display_name}{p.is_admin && <span className="tag">admin</span>}</b>{(() => { const pc = convs.find(c => c.kind === 'private' && c.other === p.id); return pc && typers(pc.id).length ? <small className="typing">typing<Dots /></small> : <small>@{p.username} · {online.has(p.id) ? 'online' : 'offline'}</small> })()}</div>
                 </button>
                 <button className="icon info" onClick={() => setSheet(p.id)} aria-label={`View ${p.display_name}'s profile`}>ⓘ</button>
               </div></li>))}
@@ -288,7 +358,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             return (
               <li key={c.id}><button className={`chatitem ${c.id === active ? 'active' : ''}`} onClick={() => { setActive(c.id); setView('chat') }}>
                 {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} url={profs[c.other ?? '']?.avatar_url} online={online.has(c.other ?? '')} />}
-                <div className="grow"><b>{nm}</b><small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? '📎 File'}` : 'No messages yet'}</small></div>
+                <div className="grow"><b>{nm}</b>{typers(c.id).length ? <small className="typing">{typingText(c)}<Dots /></small> : <small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? '📎 File'}` : 'No messages yet'}</small>}</div>
                 <div className="meta2">{l && <time>{time(l.created_at)}</time>}{n > 0 && c.id !== active && <span className="badge" aria-label={`${n} unread`}>{n}</span>}</div>
               </button></li>)
           })}
@@ -304,7 +374,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           </button>
           <button className="headbtn" onClick={() => !isShared && activeConv?.other && setSheet(activeConv.other)} aria-label={isShared ? title : `View ${title}'s profile`}>
             {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
-            <div className="grow"><b>{title}</b><small>{sub}</small></div>
+            <div className="grow"><b>{title}</b>{activeTyping ? <small className="typing">{activeTyping}<Dots /></small> : <small>{sub}</small>}</div>
           </button>
           {active && <Call key={active} me={me} convId={active} autoJoin={joinReq && joinReq.conv === active ? joinReq : null} />}
         </header>
@@ -328,7 +398,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
                           <button>Save</button><button type="button" className="ghost" onClick={() => setEditing(null)}>Cancel</button>
                         </form>
                       ) : <span className="txt">{m.body}</span>}
-                    {editing !== m.id && <span className="stamp">{m.edited_at && !m.deleted_at && 'edited '}{time(m.created_at)}</span>}
+                    {editing !== m.id && <span className="stamp">{m.edited_at && !m.deleted_at && 'edited '}{time(m.created_at)}{mine && !m.deleted_at && <Ticks state={tickOf(m)} />}</span>}
                     {!m.deleted_at && editing !== m.id && (
                       <button className="chev" aria-label="Message options" aria-expanded={menu === m.id} onClick={() => setMenu(menu === m.id ? null : m.id)}>⌄</button>)}
                     {menu === m.id && (<>
@@ -343,6 +413,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
               </li>)
           })}
           {shown.length === 0 && <li className="empty">No messages yet. Say hello.</li>}
+          {typers(active).length > 0 && <li className="item"><div className="row theirs first"><div className="bubble" aria-hidden><Dots big /></div></div></li>}
           <div ref={bottom} />
         </ul>
 
@@ -354,7 +425,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           <button type="button" className="icon" aria-label="Attach file" onClick={() => fileRef.current?.click()}>
             <svg viewBox="0 0 24 24" width="24" height="24"><path d="M16.5 6v9.5a4.5 4.5 0 01-9 0V5a3 3 0 016 0v9.5a1.5 1.5 0 01-3 0V6h-1.5v8.5a3 3 0 006 0V5a4.5 4.5 0 00-9 0v10.5a6 6 0 0012 0V6z" fill="currentColor" /></svg></button>
           <input ref={fileRef} type="file" multiple hidden onChange={e => { sendFiles(e.target.files); e.target.value = '' }} />
-          <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a message" aria-label="Message" maxLength={4000} enterKeyHint="send" />
+          <input value={text} onChange={e => { setText(e.target.value); if (e.target.value) iAmTyping() }} placeholder="Type a message" aria-label="Message" maxLength={4000} enterKeyHint="send" />
           <button className="sendbtn" disabled={!text.trim()} aria-label="Send message">
             <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 20l18-8L3 4v6l11 2-11 2z" fill="currentColor" /></svg>
           </button>
