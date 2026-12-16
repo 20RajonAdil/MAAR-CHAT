@@ -138,3 +138,24 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .inacts{display:flex;gap:28px}
 .inacts button{border:0;border-radius:99px;padding:16px 28px;font-weight:700;font-size:1.05rem;min-width:130px;min-height:56px;color:#fff}
 .decline{background:#7a1520}.answer{background:#1f9d57}
+
+/* accounts, people list, notices */
+.welcome label{font-size:.85rem;color:#ccc}
+.welcome form p{margin:0}
+.welcome button.link{background:transparent;color:#ff8a93;font-weight:600;text-decoration:underline;min-height:40px}
+.tabs2{display:flex;gap:6px;padding:4px 14px 8px}
+.tabs2 button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 10px;border-radius:99px;border:1px solid #333;background:transparent;color:#ccc;font-weight:600;min-height:40px}
+.tabs2 button.on{background:var(--red);border-color:var(--red);color:#fff}
+.people,.chats{list-style:none;margin:0;padding:0 6px;overflow-y:auto;flex:1;min-height:0}
+.prow{display:flex;align-items:center;gap:2px}
+.pmain{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px;border:0;background:transparent;color:inherit;border-radius:10px;min-height:60px;text-align:left}
+.pmain:hover{background:#1f1f1f}
+.info{flex:none;color:#bbb;font-size:1.2rem}
+.tag{margin-left:6px;font-size:.65rem;font-weight:700;background:#333;border-radius:6px;padding:2px 6px;vertical-align:middle}
+.empty2{text-align:center;color:var(--muted);padding:24px 12px}
+.uname{margin:0 0 6px;color:#ff8a93;font-weight:600}
+.pwbox{margin-top:14px;text-align:left}.pwbox summary{cursor:pointer;color:#ccc;padding:8px 0}
+.signout{margin-top:12px;width:100%}
+.save.danger{background:#5a1017;border:1px solid var(--red)}
+.notice{position:fixed;z-index:45;left:12px;right:12px;bottom:calc(12px + var(--sab));max-width:560px;margin:auto;display:flex;gap:12px;align-items:center;background:#1d1d1d;border:1px solid var(--red);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px #000a;font-size:.9rem}
+.notice span{flex:1}

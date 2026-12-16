@@ -3,9 +3,10 @@ import { supabase } from './supabase'
 import Call from './Call'
 import { Avatar, Prof, ProfileSheet } from './Profile'
 import { initPush, isNativeApp } from './push'
+import { deviceId, deviceLabel } from './device'
 import { Att, AttView, MAX_BYTES, isImg, isVid, uploadFile } from './Attachments'
 
-export type Profile = { id: string; numeric_id: number; display_name: string }
+export type Profile = { id: string; numeric_id: number; display_name: string; username: string; is_admin: boolean }
 type Conv = { id: string; kind: 'shared' | 'private'; other?: string }
 type Msg = { id: string; sender_id: string; body: string | null; edited_at: string | null; deleted_at: string | null; created_at: string; conversation_id: string }
 
@@ -16,7 +17,7 @@ const dayLabel = (s: string) => {
   return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 }
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-export default function Chat({ me }: { me: Profile }) {
+export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
   const [online, setOnline] = useState<Set<string>>(new Set([me.id]))
@@ -38,15 +39,17 @@ export default function Chat({ me }: { me: Profile }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
-  const [view, setView] = useState<'chat' | 'side'>('chat')
+  const [view, setView] = useState<'chat' | 'side'>('side')
   const [err, setErr] = useState('')
+  const [tab, setTab] = useState<'people' | 'chats'>('people')
+  const [notice, setNotice] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
 
   async function loadConvs() {
     const [{ data: cs }, { data: mem }, { data: p }] = await Promise.all([
       supabase.from('conversations').select('id, kind'),
       supabase.from('conversation_members').select('conversation_id, user_id'),
-      supabase.from('profiles').select('id, display_name, numeric_id, avatar_url, about, location, created_at'),
+      supabase.from('profiles').select('id, display_name, numeric_id, username, is_admin, avatar_url, about, location, created_at'),
     ])
     setProfs(Object.fromEntries((p ?? []).map(x => [x.id, x as Prof])))
     setNames(Object.fromEntries((p ?? []).map(x => [x.id, x.display_name])))
@@ -88,6 +91,21 @@ export default function Chat({ me }: { me: Profile }) {
           const c = n as { id: string; conversation_id: string; caller_id: string; video: boolean }
           if (c.caller_id !== me.id) setIncoming(c)
         })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'profiles' }, ({ new: n }) => {
+          const x = n as Prof // a new member joined: show them in People right away
+          setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })); setNums(cur => ({ ...cur, [x.id]: x.numeric_id }))
+        })
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'profiles' }, ({ old }) => {
+          const id = (old as { id?: string }).id
+          if (!id) return
+          if (id === me.id) return onSignOut() // the admin removed this account
+          const drop = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== id))
+          setProfs(drop); setNames(drop); setNums(drop); loadConvs()
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'login_devices', filter: `user_id=eq.${me.id}` }, ({ new: n }) => {
+          const d = n as { device_id: string; label: string }
+          if (d.device_id !== deviceId()) setNotice(`New sign-in to your account on ${d.label}. If this wasn't you, change your password in your profile.`)
+        })
         .subscribe()
       const pr = supabase.channel('online', { config: { presence: { key: me.id } } })
       pr.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(pr.presenceState()))))
@@ -112,6 +130,16 @@ export default function Chat({ me }: { me: Profile }) {
     beep(); const iv = setInterval(beep, 2000); const to = setTimeout(() => setIncoming(null), 45000)
     return () => { stop = true; clearInterval(iv); clearTimeout(to); ac.close().catch(() => {}) }
   }, [incoming?.id])
+
+  useEffect(() => { // tell the person when this is a device they have not signed in on before
+    supabase.rpc('note_device', { did: deviceId(), lbl: deviceLabel() }).then(({ data }) => {
+      if (data === true) setNotice(`You signed in on a new device (${deviceLabel()}). If this wasn't you, change your password in your profile.`)
+    })
+  }, [])
+
+  useEffect(() => { // the open chat vanished (for example, the other member was deleted): go back to the shared room
+    if (convs.length && !convs.some(c => c.id === active)) { const s = convs.find(c => c.kind === 'shared'); if (s) setActive(s.id) }
+  }, [convs])
 
   useEffect(() => { // mark the open chat as read, and start unknown chats at "read"
     const next = { ...seen }; let changed = false
@@ -194,12 +222,14 @@ export default function Chat({ me }: { me: Profile }) {
   const activeConv = convs.find(c => c.id === active)
   const isShared = activeConv?.kind !== 'private'
   const title = isShared ? 'MAAR Room' : names[activeConv?.other ?? ''] ?? 'Member'
-  const sub = isShared ? `${online.size} online` : online.has(activeConv?.other ?? '') ? 'online' : 'offline'
+  const sub = isShared ? `${online.size} online` : `${profs[activeConv?.other ?? '']?.username ? '@' + profs[activeConv?.other ?? ''].username + ' · ' : ''}${online.has(activeConv?.other ?? '') ? 'online' : 'offline'}`
   const shown = msgs.filter(m => m.conversation_id === active)
   const lastOf = (id: string) => [...msgs].reverse().find(m => m.conversation_id === id && !m.deleted_at)
   const unread = (id: string) => msgs.filter(m => m.conversation_id === id && m.sender_id !== me.id && !m.deleted_at && m.created_at > (seen[id] ?? '9')).length
   const ordered = [...convs].sort((a, b) => (a.kind === 'shared' ? -1 : b.kind === 'shared' ? 1 : (lastOf(b.id)?.created_at ?? '').localeCompare(lastOf(a.id)?.created_at ?? '')))
-  const members = Object.entries(names).filter(([id]) => id !== me.id).sort((a, b) => Number(online.has(b[0])) - Number(online.has(a[0])) || a[1].localeCompare(b[1]))
+  const people = Object.values(profs).filter(x => x.id !== me.id).sort((a, b) => Number(online.has(b.id)) - Number(online.has(a.id)) || a.display_name.localeCompare(b.display_name))
+  const sharedConv = convs.find(c => c.kind === 'shared')
+  const totalUnread = convs.filter(c => c.id !== active || view === 'side').reduce((n, c) => n + unread(c.id), 0)
   const open = (m: Msg) => { setMenu(null); setEditing(m.id); setDraft(m.body ?? '') }
 
   return (
@@ -207,16 +237,41 @@ export default function Chat({ me }: { me: Profile }) {
       <aside className="side">
         <div className="sidehead">
           <button className="avbtn" onClick={() => setSheet(me.id)} aria-label="Open my profile"><Avatar name={myName} url={profs[me.id]?.avatar_url} /></button>
-          <div className="grow"><b>{myName}</b><small>ID {me.numeric_id}</small></div>
+          <div className="grow"><b>{myName}</b><small>@{me.username} · ID {me.numeric_id}</small></div>
           <button className="ghost" onClick={() => navigator.clipboard.writeText(String(me.numeric_id))}>Copy ID</button>
         </div>
-        <form className="findid" onSubmit={e => { e.preventDefault(); if (/^\d+$/.test(idInput.trim())) startChat(Number(idInput.trim())); else setStartErr('Enter a numeric ID.') }}>
-          <input value={idInput} onChange={e => setIdInput(e.target.value)} inputMode="numeric" placeholder="Start a private chat by ID" aria-label="Member ID" />
+        <form className="findid" onSubmit={e => {
+          e.preventDefault()
+          const raw = idInput.trim(), q = raw.replace(/^@/, '').toLowerCase()
+          if (!raw.startsWith('@') && /^\d+$/.test(q)) return startChat(Number(q))
+          const hit = Object.values(profs).find(x => x.username === q)
+          if (hit) startChat(hit.numeric_id); else setStartErr('No member has that username or ID.')
+        }}>
+          <input value={idInput} onChange={e => setIdInput(e.target.value)} placeholder="Find by @username or ID" aria-label="Username or member ID" autoCapitalize="none" />
           <button className="ghost" disabled={!idInput.trim()}>Chat</button>
         </form>
         {startErr && <p role="alert" className="err pad">{startErr}</p>}
-        <h2>Chats</h2>
-        <ul className="chats">
+        <div className="tabs2" role="group" aria-label="Sidebar view">
+          <button aria-pressed={tab === 'people'} className={tab === 'people' ? 'on' : ''} onClick={() => setTab('people')}>People · {people.length + 1}</button>
+          <button aria-pressed={tab === 'chats'} className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')}>Chats{totalUnread > 0 && <span className="badge" aria-label={`${totalUnread} unread`}>{totalUnread}</span>}</button>
+        </div>
+        {tab === 'people' ? (
+          <ul className="people">
+            <li><div className="prow"><button className="pmain" onClick={() => { if (sharedConv) { setActive(sharedConv.id); setView('chat') } }}>
+              <img src="/logo.svg" alt="" width={48} height={48} style={{ borderRadius: '50%' }} />
+              <div className="grow"><b>MAAR Room</b><small>Group chat · {online.size} online</small></div></button></div></li>
+            {people.map(p => (
+              <li key={p.id}><div className="prow">
+                <button className="pmain" onClick={() => startChat(p.numeric_id)} aria-label={`Chat with ${p.display_name}, @${p.username}, ${online.has(p.id) ? 'online' : 'offline'}`}>
+                  <Avatar name={p.display_name} url={p.avatar_url} online={online.has(p.id)} />
+                  <div className="grow"><b>{p.display_name}{p.is_admin && <span className="tag">admin</span>}</b><small>@{p.username} · {online.has(p.id) ? 'online' : 'offline'}</small></div>
+                </button>
+                <button className="icon info" onClick={() => setSheet(p.id)} aria-label={`View ${p.display_name}'s profile`}>ⓘ</button>
+              </div></li>))}
+            {people.length === 0 && <li className="empty2">No one else has joined yet.</li>}
+          </ul>
+        ) : (
+          <ul className="chats">
           {ordered.map(c => {
             const l = lastOf(c.id), n = unread(c.id), nm = c.kind === 'shared' ? 'MAAR Room' : names[c.other ?? ''] ?? 'Member'
             return (
@@ -227,13 +282,7 @@ export default function Chat({ me }: { me: Profile }) {
               </button></li>)
           })}
         </ul>
-        <h2>Members · {online.size} online</h2>
-        <ul className="members">
-          {members.map(([id, n]) => (
-            <li key={id}><button onClick={() => setSheet(id)} aria-label={`View ${n}'s profile`}>
-              <Avatar name={n} url={profs[id]?.avatar_url} online={online.has(id)} /><span>{n}<small> · ID {nums[id]}</small></span>
-              <small>{online.has(id) ? 'online' : 'offline'}</small></button></li>))}
-        </ul>
+        )}
         <footer className="credit">{!isNativeApp && <a className="dl" href="https://github.com/20RajonAdil/MAAR-CHAT/releases/latest/download/maar-chat.apk">Download the Android app</a>}<div>MAAR Chat — Created and Developed by Md Adil Rajon</div></footer>
       </aside>
 
@@ -300,8 +349,14 @@ export default function Chat({ me }: { me: Profile }) {
           </button>
         </form>
       </section>
+      {notice && (
+        <div className="notice" role="status">
+          <span>{notice}</span>
+          <button className="ghost" onClick={() => setNotice('')}>Dismiss</button>
+        </div>)}
       {sheet && profs[sheet] && (
-        <ProfileSheet key={sheet} p={profs[sheet]} isMe={sheet === me.id} online={online.has(sheet)} onClose={() => setSheet(null)}
+        <ProfileSheet key={sheet} p={profs[sheet]} isMe={sheet === me.id} meAdmin={me.is_admin} onSignOut={onSignOut}
+          onDeleted={id => { setSheet(null); setProfs(cur => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id))); loadConvs() }} online={online.has(sheet)} onClose={() => setSheet(null)}
           onMessage={() => { const n = profs[sheet].numeric_id; setSheet(null); startChat(n) }}
           onSaved={x => { setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })) }} />)}
       {incoming && (
