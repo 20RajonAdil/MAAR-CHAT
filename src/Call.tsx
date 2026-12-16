@@ -24,7 +24,7 @@ function Tile({ stream, name, muted, video }: { stream?: MediaStream; name: stri
   )
 }
 
-export default function Call({ me, convId }: { me: Profile; convId: string }) {
+export default function Call({ me, convId, autoJoin }: { me: Profile; convId: string; autoJoin?: { video: boolean; n: number } | null }) {
   const [roster, setRoster] = useState<Roster>({})
   const [joined, setJoined] = useState(false)
   const [withVideo, setWithVideo] = useState(false)
@@ -98,13 +98,13 @@ export default function Call({ me, convId }: { me: Profile; convId: string }) {
     return () => { leave(); supabase.removeChannel(c) }
   }, [])
 
-  async function join(video: boolean) {
+  async function join(video: boolean, ring = true) {
     setErr('')
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user' } : false })
       localRef.current = s; setLocal(s); setWithVideo(video); setMuted(false); setCamOff(false)
       joinedRef.current = true; setJoined(true)
-      if (Object.keys(roster).filter(id => id !== me.id).length === 0) // first in: ring everyone else
+      if (ring && Object.keys(roster).filter(id => id !== me.id).length === 0) // first in: ring everyone else
         supabase.from('call_events').insert({ conversation_id: convId, video })
       await ch.current?.track({ name: me.display_name })
     } catch (e) {
@@ -122,6 +122,8 @@ export default function Call({ me, convId }: { me: Profile; convId: string }) {
   }
   function toggleMute() { const on = muted; localRef.current?.getAudioTracks().forEach(t => (t.enabled = on)); setMuted(!on) }
   function toggleCam() { const on = camOff; localRef.current?.getVideoTracks().forEach(t => (t.enabled = on)); setCamOff(!on) }
+
+  useEffect(() => { if (autoJoin && !joinedRef.current) join(autoJoin.video, false) }, [autoJoin?.n])
 
   const others = Object.entries(roster).filter(([id]) => id !== me.id)
   return (

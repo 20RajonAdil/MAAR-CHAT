@@ -31,6 +31,8 @@ export default function Chat({ me }: { me: Profile }) {
   const [atts, setAtts] = useState<Att[]>([])
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [uploads, setUploads] = useState<{ id: string; name: string; pct: number }[]>([])
+  const [incoming, setIncoming] = useState<{ id: string; conversation_id: string; caller_id: string; video: boolean } | null>(null)
+  const [joinReq, setJoinReq] = useState<{ conv: string; video: boolean; n: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -82,6 +84,10 @@ export default function Chat({ me }: { me: Profile }) {
           const x = n as Prof
           setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name }))
         })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_events' }, ({ new: n }) => {
+          const c = n as { id: string; conversation_id: string; caller_id: string; video: boolean }
+          if (c.caller_id !== me.id) setIncoming(c)
+        })
         .subscribe()
       const pr = supabase.channel('online', { config: { presence: { key: me.id } } })
       pr.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(pr.presenceState()))))
@@ -91,7 +97,21 @@ export default function Chat({ me }: { me: Profile }) {
     return () => subs.forEach(s => supabase.removeChannel(s))
   }, [])
 
-  useEffect(() => { initPush(id => { setActive(id); setView('chat') }) }, [])
+  useEffect(() => { initPush(id => { setActive(id); setView('chat') }, setErr) }, [])
+
+  useEffect(() => { // ring while an incoming call screen is showing
+    if (!incoming) return
+    let stop = false
+    const ac = new AudioContext()
+    const beep = () => {
+      if (stop) return
+      const o = ac.createOscillator(), g = ac.createGain()
+      o.frequency.value = 480; g.gain.value = 0.18; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.6)
+      navigator.vibrate?.([500, 300, 500])
+    }
+    beep(); const iv = setInterval(beep, 2000); const to = setTimeout(() => setIncoming(null), 45000)
+    return () => { stop = true; clearInterval(iv); clearTimeout(to); ac.close().catch(() => {}) }
+  }, [incoming?.id])
 
   useEffect(() => { // mark the open chat as read, and start unknown chats at "read"
     const next = { ...seen }; let changed = false
@@ -226,7 +246,7 @@ export default function Chat({ me }: { me: Profile }) {
             {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
             <div className="grow"><b>{title}</b><small>{sub}</small></div>
           </button>
-          {active && <Call key={active} me={me} convId={active} />}
+          {active && <Call key={active} me={me} convId={active} autoJoin={joinReq && joinReq.conv === active ? joinReq : null} />}
         </header>
 
         <ul className="list" aria-live="polite">
@@ -284,6 +304,16 @@ export default function Chat({ me }: { me: Profile }) {
         <ProfileSheet key={sheet} p={profs[sheet]} isMe={sheet === me.id} online={online.has(sheet)} onClose={() => setSheet(null)}
           onMessage={() => { const n = profs[sheet].numeric_id; setSheet(null); startChat(n) }}
           onSaved={x => { setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })) }} />)}
+      {incoming && (
+        <div className="incoming" role="alertdialog" aria-label="Incoming call">
+          <div className="bigav">{profs[incoming.caller_id]?.avatar_url ? <img src={profs[incoming.caller_id].avatar_url!} alt="" /> : <span aria-hidden>{(names[incoming.caller_id] ?? '?').slice(0, 1).toUpperCase()}</span>}</div>
+          <h2>{names[incoming.caller_id] ?? 'Someone'}</h2>
+          <p>{convs.find(c => c.id === incoming.conversation_id)?.kind === 'shared' ? 'MAAR Room · ' : ''}Incoming {incoming.video ? 'video' : 'audio'} call…</p>
+          <div className="inacts">
+            <button className="decline" onClick={() => setIncoming(null)}>Decline</button>
+            <button className="answer" onClick={() => { setActive(incoming.conversation_id); setView('chat'); setJoinReq({ conv: incoming.conversation_id, video: incoming.video, n: Date.now() }); setIncoming(null) }}>Answer</button>
+          </div>
+        </div>)}
     </div>
   )
 }
