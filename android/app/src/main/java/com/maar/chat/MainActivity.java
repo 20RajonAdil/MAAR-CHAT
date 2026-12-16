@@ -20,7 +20,7 @@ public class MainActivity extends BridgeActivity {
       Uri ring = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
       AudioAttributes aa = new AudioAttributes.Builder()
           .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-          .setContentType(AudioAttributes.CONTENT_TYPE_SONIC).build();
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
       NotificationChannel ch = new NotificationChannel("calls_ring", "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
       ch.setDescription("Rings when someone calls you on MAAR Chat");
       ch.setSound(ring, aa);
