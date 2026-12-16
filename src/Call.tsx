@@ -104,6 +104,8 @@ export default function Call({ me, convId }: { me: Profile; convId: string }) {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user' } : false })
       localRef.current = s; setLocal(s); setWithVideo(video); setMuted(false); setCamOff(false)
       joinedRef.current = true; setJoined(true)
+      if (Object.keys(roster).filter(id => id !== me.id).length === 0) // first in: ring everyone else
+        supabase.from('call_events').insert({ conversation_id: convId, video })
       await ch.current?.track({ name: me.display_name })
     } catch (e) {
       const n = (e as DOMException).name

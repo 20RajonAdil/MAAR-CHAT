@@ -1,0 +1,39 @@
+name: Build Android APK
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Firebase config (optional, enables push notifications)
+        env: { GSJ: "${{ secrets.GOOGLE_SERVICES_JSON }}" }
+        run: |
+          if [ -n "$GSJ" ]; then echo "$GSJ" | base64 -d > android/app/google-services.json; echo "VITE_PUSH_ENABLED=true" >> "$GITHUB_ENV"; fi
+      - name: Build web app
+        env:
+          VITE_SUPABASE_URL: https://cqaruejcgptzuvuwcsxy.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNxYXJ1ZWpjZ3B0enV2dXdjc3h5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwNDgsImV4cCI6MjExMjkzNzA0OH0.koi0z3QF419pbM_DAIOK17T5UaOM6YTdk7odSEEDbNc
+        run: npm run build
+      - run: npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk maar-chat.apk
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: latest
+          name: MAAR Chat for Android
+          body: Latest Android build. Download maar-chat.apk and install it (allow installs from this source when Android asks).
+          artifacts: maar-chat.apk
+          allowUpdates: true
+          replacesArtifacts: true
+          makeLatest: true
+          commit: main

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Call from './Call'
 import { Avatar, Prof, ProfileSheet } from './Profile'
+import { initPush, isNativeApp } from './push'
 import { Att, AttView, MAX_BYTES, isImg, isVid, uploadFile } from './Attachments'
 
 export type Profile = { id: string; numeric_id: number; display_name: string }
@@ -89,6 +90,8 @@ export default function Chat({ me }: { me: Profile }) {
     })()
     return () => subs.forEach(s => supabase.removeChannel(s))
   }, [])
+
+  useEffect(() => { initPush(id => { setActive(id); setView('chat') }) }, [])
 
   useEffect(() => { // mark the open chat as read, and start unknown chats at "read"
     const next = { ...seen }; let changed = false
@@ -211,7 +214,7 @@ export default function Chat({ me }: { me: Profile }) {
               <Avatar name={n} url={profs[id]?.avatar_url} online={online.has(id)} /><span>{n}<small> · ID {nums[id]}</small></span>
               <small>{online.has(id) ? 'online' : 'offline'}</small></button></li>))}
         </ul>
-        <footer className="credit">MAAR Chat — Created and Developed by Md Adil Rajon</footer>
+        <footer className="credit">{!isNativeApp && <a className="dl" href="https://github.com/20RajonAdil/MAAR-CHAT/releases/latest/download/maar-chat.apk">Download the Android app</a>}<div>MAAR Chat — Created and Developed by Md Adil Rajon</div></footer>
       </aside>
 
       <section className="main">
