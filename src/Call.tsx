@@ -105,7 +105,7 @@ export default function Call({ me, convId, autoJoin }: { me: Profile; convId: st
       localRef.current = s; setLocal(s); setWithVideo(video); setMuted(false); setCamOff(false)
       joinedRef.current = true; setJoined(true)
       if (ring && Object.keys(roster).filter(id => id !== me.id).length === 0) // first in: ring everyone else
-        supabase.from('call_events').insert({ conversation_id: convId, video })
+        await supabase.from('call_events').insert({ conversation_id: convId, video })
       await ch.current?.track({ name: me.display_name })
     } catch (e) {
       const n = (e as DOMException).name
