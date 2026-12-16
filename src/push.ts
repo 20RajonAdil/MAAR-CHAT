@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { PushNotifications } from '@capacitor/push-notifications'
 import { supabase } from './supabase'
 
@@ -29,4 +29,14 @@ export async function initPush(onOpen: (conversationId: string) => void, onError
     })
     await PushNotifications.register()
   } catch (e) { log('push init', (e as Error)?.message ?? String(e)) }
+}
+
+// Set by the native call screen when the user answers a call while the app was closed or locked.
+const CallBridge = registerPlugin<{ getPending(): Promise<{ conversation_id?: string; video?: boolean }> }>('CallBridge')
+export async function answeredCall(): Promise<{ conversation_id: string; video: boolean } | null> {
+  if (!isNativeApp) return null
+  try {
+    const r = await CallBridge.getPending()
+    return r.conversation_id ? { conversation_id: r.conversation_id, video: !!r.video } : null
+  } catch { return null }
 }

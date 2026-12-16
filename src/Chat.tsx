@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Call from './Call'
 import { Avatar, Prof, ProfileSheet } from './Profile'
-import { initPush, isNativeApp } from './push'
+import { answeredCall, initPush, isNativeApp } from './push'
 import { deviceId, deviceLabel } from './device'
 import { Att, AttView, MAX_BYTES, isImg, isVid, uploadFile } from './Attachments'
 
@@ -66,6 +66,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
       const shared = list.find(c => c.kind === 'shared')
       if (!shared) return setErr('Shared room not found.')
       setActive(shared.id)
+      pickUpCall()
       const { data: m } = await supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(500)
       setMsgs((m ?? []).reverse())
       const { data: at } = await supabase.from('attachments').select('*').order('created_at', { ascending: false }).limit(500)
@@ -113,6 +114,16 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
       subs.push(ch, pr)
     })()
     return () => subs.forEach(s => supabase.removeChannel(s))
+  }, [])
+
+  async function pickUpCall() { // the user tapped Answer on the native call screen
+    const a = await answeredCall()
+    if (a) { setActive(a.conversation_id); setView('chat'); setJoinReq({ conv: a.conversation_id, video: a.video, n: Date.now() }) }
+  }
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible') pickUpCall() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
   useEffect(() => { initPush(id => { setActive(id); setView('chat') }, setErr) }, [])
