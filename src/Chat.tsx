@@ -377,7 +377,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
             <div className="grow"><b>{title}</b>{activeTyping ? <small className="typing">{activeTyping}<Dots /></small> : <small>{sub}</small>}</div>
           </button>
-          {active && <Call key={active} me={me} convId={active} autoJoin={joinReq && joinReq.conv === active ? joinReq : null} />}
+          {active && <Call key={active} me={me} convId={active} profs={profs} title={title} autoJoin={joinReq && joinReq.conv === active ? joinReq : null} />}
         </header>
 
         <ul className="list" aria-live="polite">
@@ -446,12 +446,13 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           onSaved={x => { setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })) }} />)}
       {incoming && (
         <div className="incoming" role="alertdialog" aria-label="Incoming call">
-          <div className="bigav">{profs[incoming.caller_id]?.avatar_url ? <img src={profs[incoming.caller_id].avatar_url!} alt="" /> : <span aria-hidden>{(names[incoming.caller_id] ?? '?').slice(0, 1).toUpperCase()}</span>}</div>
+          <p className="inapp">MAAR Chat {incoming.video ? 'video' : 'audio'} call</p>
+          <div className="inrings"><div className="bigav">{profs[incoming.caller_id]?.avatar_url ? <img src={profs[incoming.caller_id].avatar_url!} alt="" /> : <span aria-hidden>{(names[incoming.caller_id] ?? '?').slice(0, 1).toUpperCase()}</span>}</div></div>
           <h2>{names[incoming.caller_id] ?? 'Someone'}</h2>
-          <p>{convs.find(c => c.id === incoming.conversation_id)?.kind === 'shared' ? 'MAAR Room · ' : ''}Incoming {incoming.video ? 'video' : 'audio'} call…</p>
+          <p className="insub">{convs.find(c => c.id === incoming.conversation_id)?.kind === 'shared' ? 'MAAR Room · ' : ''}is calling you…</p>
           <div className="inacts">
-            <button className="decline" onClick={() => setIncoming(null)}>Decline</button>
-            <button className="answer" onClick={() => { setActive(incoming.conversation_id); setView('chat'); setJoinReq({ conv: incoming.conversation_id, video: incoming.video, n: Date.now() }); setIncoming(null) }}>Answer</button>
+            <div><button className="decline" aria-label="Decline call" onClick={() => setIncoming(null)}>✕</button><span>Decline</span></div>
+            <div><button className="answer" aria-label="Answer call" onClick={() => { setActive(incoming.conversation_id); setView('chat'); setJoinReq({ conv: incoming.conversation_id, video: incoming.video, n: Date.now() }); setIncoming(null) }}>{incoming.video ? '🎥' : '📞'}</button><span>Answer</span></div>
           </div>
         </div>)}
     </div>

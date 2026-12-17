@@ -34,14 +34,26 @@ public class IncomingCallActivity extends Activity {
 
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL); root.setGravity(Gravity.CENTER);
-    root.setBackgroundColor(0xFF0B0B0B); root.setPadding(dp(32), dp(32), dp(32), dp(32));
-    root.addView(text("MAAR Chat", 16, 0xFFAAAAAA, false));
-    root.addView(text(name == null ? "Someone" : name, 34, Color.WHITE, true), margin(dp(24), 0));
-    root.addView(text("Incoming " + (video ? "video" : "audio") + " call…", 18, 0xFFCCCCCC, false), margin(dp(8), dp(64)));
+    GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF3A0F14, 0xFF0B0B0B});
+    root.setBackground(bg); root.setPadding(dp(32), dp(32), dp(32), dp(48));
+    root.addView(text("MAAR CHAT · " + (video ? "VIDEO CALL" : "AUDIO CALL"), 13, 0xFFAAAAAA, false));
+
+    String initial = (name == null || name.trim().isEmpty()) ? "?" : name.trim().substring(0, 1).toUpperCase();
+    TextView avatar = text(initial, 54, Color.WHITE, true);
+    GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL); circle.setColor(0xFFD6202F);
+    circle.setStroke(dp(6), 0x33FFFFFF); avatar.setBackground(circle);
+    LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(132), dp(132)); ap.topMargin = dp(36); ap.bottomMargin = dp(20);
+    root.addView(avatar, ap);
+
+    root.addView(text(name == null ? "Someone" : name, 32, Color.WHITE, true), margin(0, 0));
+    root.addView(text("is calling you…", 17, 0xFFCCCCCC, false), margin(dp(6), dp(72)));
+
     LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER);
-    Button decline = pill("Decline", 0xFF7A1520), answer = pill("Answer", 0xFF1F9D57);
-    row.addView(decline, margin(0, 0)); row.addView(answer, margin(0, 0));
-    ((LinearLayout.LayoutParams) answer.getLayoutParams()).leftMargin = dp(24);
+    Button decline = circleBtn("✕", 0xFFD6202F), answer = circleBtn(video ? "▶" : "✆", 0xFF1FBF75);
+    row.addView(labeled(decline, "Decline"));
+    LinearLayout ans = labeled(answer, "Answer");
+    ((LinearLayout.LayoutParams) ans.getLayoutParams()).leftMargin = dp(64);
+    row.addView(ans);
     root.addView(row);
     setContentView(root);
 
@@ -81,6 +93,19 @@ public class IncomingCallActivity extends Activity {
   private LinearLayout.LayoutParams margin(int top, int bottom) {
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
     p.topMargin = top; p.bottomMargin = bottom; return p;
+  }
+  private Button circleBtn(String glyph, int color) {
+    Button bt = new Button(this); bt.setText(glyph); bt.setTextColor(Color.WHITE); bt.setTextSize(28); bt.setAllCaps(false);
+    GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(color); bt.setBackground(g);
+    bt.setPadding(0, 0, 0, 0); bt.setMinWidth(0); bt.setMinHeight(0);
+    bt.setLayoutParams(new LinearLayout.LayoutParams(dp(76), dp(76))); return bt;
+  }
+  private LinearLayout labeled(Button b, String label) {
+    LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER_HORIZONTAL);
+    col.addView(b); TextView l = text(label, 14, 0xFFCCCCCC, false);
+    LinearLayout.LayoutParams lp = margin(dp(8), 0); col.addView(l, lp);
+    col.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    return col;
   }
   private Button pill(String s, int color) {
     Button bt = new Button(this); bt.setText(s); bt.setTextColor(Color.WHITE); bt.setTextSize(18); bt.setAllCaps(false);
