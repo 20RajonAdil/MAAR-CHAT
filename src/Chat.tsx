@@ -405,8 +405,8 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
                     {menu === m.id && (<>
                       <div className="scrim" onClick={() => setMenu(null)} />
                       <div className="menu" role="menu">
-                        <button role="menuitem" onClick={() => { navigator.clipboard.writeText(m.body ?? ''); setMenu(null) }}>Copy</button>
-                        {mine && <button role="menuitem" onClick={() => open(m)}>Edit</button>}
+                        {m.body && <button role="menuitem" onClick={() => { navigator.clipboard.writeText(m.body ?? ''); setMenu(null) }}>Copy</button>}
+                        {mine && (m.body || !atts.some(x => x.message_id === m.id)) && <button role="menuitem" onClick={() => open(m)}>Edit</button>}
                         {mine && <button role="menuitem" className="danger" onClick={() => remove(m.id)}>Delete for everyone</button>}
                       </div></>)}
                   </div>

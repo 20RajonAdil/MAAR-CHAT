@@ -183,3 +183,4 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .vbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff}
 .vtime{font-size:.75rem;font-variant-numeric:tabular-nums;color:#ffffffc0;min-width:34px;text-align:right}
 @media (prefers-reduced-motion:reduce){.recdot{animation:none}}
+.voice{padding-right:20px}
