@@ -170,3 +170,16 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .dots.big{margin:6px 4px;color:#cfcfcf}.dots.big i{width:8px;height:8px}
 @keyframes blink{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.8}}
+.composer{position:relative}
+.recbar{position:absolute;inset:0;background:#1a1a1a;display:flex;align-items:center;gap:10px;padding:6px 10px calc(6px + var(--sab));z-index:5}
+.recdot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:blink 1s infinite}.recdot.off{animation:none;background:#777}
+@keyframes blink{50%{opacity:.25}}
+.rectime{font-variant-numeric:tabular-nums;font-weight:600;min-width:42px}
+.recwave{flex:1;color:var(--muted);font-size:.9rem}
+.recaudio{flex:1;min-width:0;height:40px}
+.voice{display:flex;align-items:center;gap:10px;min-width:min(250px,64vw);padding:4px 0}
+.playbtn{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:#111;font-size:.9rem}
+.vbar{flex:1;height:6px;border-radius:3px;background:#ffffff40;cursor:pointer;position:relative}
+.vbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff}
+.vtime{font-size:.75rem;font-variant-numeric:tabular-nums;color:#ffffffc0;min-width:34px;text-align:right}
+@media (prefers-reduced-motion:reduce){.recdot{animation:none}}

@@ -4,7 +4,8 @@ import Call from './Call'
 import { Avatar, Prof, ProfileSheet } from './Profile'
 import { answeredCall, initPush, isNativeApp } from './push'
 import { deviceId, deviceLabel } from './device'
-import { Att, AttView, MAX_BYTES, isImg, isVid, uploadFile } from './Attachments'
+import { Att, AttView, MAX_BYTES, isAudio, isImg, isVid, uploadFile } from './Attachments'
+import Recorder from './Recorder'
 
 export type Profile = { id: string; numeric_id: number; display_name: string; username: string; is_admin: boolean }
 type Conv = { id: string; kind: 'shared' | 'private'; other?: string }
@@ -214,7 +215,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   }, [active, convs.length, msgs.length, view])
 
   useEffect(() => { // signed links for image/video previews
-    const need = atts.filter(a => !urls[a.id] && (isImg(a.mime) || isVid(a.mime)))
+    const need = atts.filter(a => !urls[a.id] && (isImg(a.mime) || isVid(a.mime) || isAudio(a.mime)))
     if (!need.length) return
     supabase.storage.from('attachments').createSignedUrls(need.map(a => a.path), 3600).then(({ data }) => {
       if (!data) return
@@ -222,7 +223,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
     })
   }, [atts.length])
 
-  async function sendFiles(files: FileList | null) {
+  async function sendFiles(files: ArrayLike<File> | null, duration?: number) {
     if (!files || !active) return
     setErr('')
     const caption = text.trim(); let first = true
@@ -235,7 +236,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
         await uploadFile(path, f, pct => setUploads(u => u.map(x => x.id === id ? { ...x, pct } : x)))
         const { data: msg, error: e1 } = await supabase.from('messages').insert({ conversation_id: active, sender_id: me.id, body: first && caption ? caption : null }).select('id').single()
         if (e1 || !msg) throw e1
-        const { error: e2 } = await supabase.from('attachments').insert({ message_id: msg.id, conversation_id: active, path, file_name: f.name, mime: f.type || 'application/octet-stream', size: f.size })
+        const { error: e2 } = await supabase.from('attachments').insert({ message_id: msg.id, conversation_id: active, path, file_name: f.name, mime: f.type || 'application/octet-stream', size: f.size, ...(duration ? { duration_ms: Math.round(duration) } : {}) })
         if (e2) { await supabase.from('messages').update({ deleted_at: new Date().toISOString() }).eq('id', msg.id); throw e2 }
         if (first && caption) setText('')
         first = false
@@ -358,7 +359,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             return (
               <li key={c.id}><button className={`chatitem ${c.id === active ? 'active' : ''}`} onClick={() => { setActive(c.id); setView('chat') }}>
                 {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} url={profs[c.other ?? '']?.avatar_url} online={online.has(c.other ?? '')} />}
-                <div className="grow"><b>{nm}</b>{typers(c.id).length ? <small className="typing">{typingText(c)}<Dots /></small> : <small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? '📎 File'}` : 'No messages yet'}</small>}</div>
+                <div className="grow"><b>{nm}</b>{typers(c.id).length ? <small className="typing">{typingText(c)}<Dots /></small> : <small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? (atts.some(x => x.message_id === l.id && isAudio(x.mime)) ? '🎤 Voice message' : '📎 File')}` : 'No messages yet'}</small>}</div>
                 <div className="meta2">{l && <time>{time(l.created_at)}</time>}{n > 0 && c.id !== active && <span className="badge" aria-label={`${n} unread`}>{n}</span>}</div>
               </button></li>)
           })}
@@ -426,9 +427,11 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             <svg viewBox="0 0 24 24" width="24" height="24"><path d="M16.5 6v9.5a4.5 4.5 0 01-9 0V5a3 3 0 016 0v9.5a1.5 1.5 0 01-3 0V6h-1.5v8.5a3 3 0 006 0V5a4.5 4.5 0 00-9 0v10.5a6 6 0 0012 0V6z" fill="currentColor" /></svg></button>
           <input ref={fileRef} type="file" multiple hidden onChange={e => { sendFiles(e.target.files); e.target.value = '' }} />
           <input value={text} onChange={e => { setText(e.target.value); if (e.target.value) iAmTyping() }} placeholder="Type a message" aria-label="Message" maxLength={4000} enterKeyHint="send" />
-          <button className="sendbtn" disabled={!text.trim()} aria-label="Send message">
-            <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 20l18-8L3 4v6l11 2-11 2z" fill="currentColor" /></svg>
-          </button>
+          {text.trim() ? (
+            <button className="sendbtn" aria-label="Send message">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 20l18-8L3 4v6l11 2-11 2z" fill="currentColor" /></svg>
+            </button>
+          ) : <Recorder onSend={(f, ms) => sendFiles([f], ms)} onError={setErr} />}
         </form>
       </section>
       {notice && (
