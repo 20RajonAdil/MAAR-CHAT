@@ -1,0 +1,51 @@
+name: Build iPhone app (unsigned IPA)
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Build web app
+        env:
+          VITE_SUPABASE_URL: https://cqaruejcgptzuvuwcsxy.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNxYXJ1ZWpjZ3B0enV2dXdjc3h5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwNDgsImV4cCI6MjExMjkzNzA0OH0.koi0z3QF419pbM_DAIOK17T5UaOM6YTdk7odSEEDbNc
+        run: npm run build
+      - name: Create iOS project
+        run: npx cap add ios
+      - name: Camera and microphone permission texts
+        run: |
+          P=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string MAAR Chat uses the camera for video calls." "$P"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string MAAR Chat uses the microphone for calls." "$P"
+      - run: npx cap sync ios
+      - name: Build unsigned IPA
+        run: |
+          set +e
+          if [ -d ios/App/App.xcworkspace ]; then TARGET="-workspace ios/App/App.xcworkspace"; else TARGET="-project ios/App/App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive > xcodebuild.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            msg=$(grep -m6 -E "error:|fatal" xcodebuild.log | tr '\n' ' ' | cut -c1-900)
+            [ -z "$msg" ] && msg=$(tail -12 xcodebuild.log | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=Xcode failed::$msg"
+            exit $code
+          fi
+          mkdir -p Payload && cp -R build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -qr maar-chat.ipa Payload
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: latest
+          name: MAAR Chat for Android
+          allowUpdates: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          replacesArtifacts: true
+          artifacts: maar-chat.ipa
+          commit: main
