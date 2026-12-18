@@ -19,12 +19,14 @@ import android.widget.TextView;
 
 /** Native full-screen call screen. Shows over the lock screen without exposing any chat content. */
 public class IncomingCallActivity extends Activity {
+  static volatile IncomingCallActivity current;
   private String conv; private boolean video;
   private final Handler handler = new Handler(Looper.getMainLooper());
 
   @Override
   protected void onCreate(Bundle b) {
     super.onCreate(b);
+    current = this;
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
     else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -83,7 +85,10 @@ public class IncomingCallActivity extends Activity {
     finish();
   }
 
-  @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); }
+  /** The caller hung up before we answered. */
+  void closeBecauseCancelled() { runOnUiThread(() -> { handler.removeCallbacksAndMessages(null); finish(); }); }
+
+  @Override protected void onDestroy() { if (current == this) current = null; handler.removeCallbacksAndMessages(null); super.onDestroy(); }
 
   private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
   private TextView text(String s, int sp, int color, boolean bold) {

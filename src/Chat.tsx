@@ -130,6 +130,10 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           const d = n as { device_id: string; label: string }
           if (d.device_id !== deviceId()) setNotice(`New sign-in to your account on ${d.label}. If this wasn't you, change your password in your profile.`)
         })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'call_events' }, ({ new: n }) => {
+          const c = n as { id: string; ended_at: string | null }
+          if (c.ended_at) setIncoming(cur => (cur && cur.id === c.id ? null : cur)) // caller hung up
+        })
         .subscribe()
       const pr = supabase.channel('online', { config: { presence: { key: me.id } } })
       pr.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(pr.presenceState()))))

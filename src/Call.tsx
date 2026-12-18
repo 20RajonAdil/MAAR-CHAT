@@ -64,6 +64,7 @@ export default function Call({ me, convId, autoJoin, profs = {}, title }:
   const joinedRef = useRef(false)
   const iCalled = useRef(false)
   const connectedAt = useRef(0)
+  const callEventId = useRef('')
 
   const send = (to: string, type: string, data: unknown) =>
     ch.current?.send({ type: 'broadcast', event: 'signal', payload: { from: me.id, to, type, data } })
@@ -134,7 +135,10 @@ export default function Call({ me, convId, autoJoin, profs = {}, title }:
       joinedRef.current = true; setJoined(true)
       const alone = Object.keys(roster).filter(id => id !== me.id).length === 0
       iCalled.current = ring && alone
-      if (ring && alone) await supabase.from('call_events').insert({ conversation_id: convId, video }) // rings everyone else
+      if (ring && alone) { // rings everyone else
+        const { data } = await supabase.from('call_events').insert({ conversation_id: convId, video }).select('id').single()
+        callEventId.current = data?.id ?? ''
+      }
       await announce(false, video)
     } catch (e) {
       const n = (e as DOMException).name
@@ -143,6 +147,11 @@ export default function Call({ me, convId, autoJoin, profs = {}, title }:
     }
   }
   function leave() {
+    // Hung up before anyone answered: tell the other phones to stop ringing.
+    if (iCalled.current && callEventId.current && !connectedAt.current) {
+      supabase.from('call_events').update({ ended_at: new Date().toISOString() }).eq('id', callEventId.current).then(() => {})
+    }
+    iCalled.current = false; callEventId.current = ''
     joinedRef.current = false
     ch.current?.untrack()
     for (const id of [...pcs.current.keys()]) drop(id)
@@ -151,17 +160,36 @@ export default function Call({ me, convId, autoJoin, profs = {}, title }:
   }
   function toggleMute() { const on = muted; localRef.current?.getAudioTracks().forEach(t => (t.enabled = on)); setMuted(!on); announce(!on, withVideo && !camOff) }
   function toggleCam() { const on = camOff; localRef.current?.getVideoTracks().forEach(t => (t.enabled = on)); setCamOff(!on); announce(muted, on) }
+  function applyTrack(nt: MediaStreamTrack) {
+    const st = localRef.current
+    if (!st) return
+    nt.enabled = !camOff
+    pcs.current.forEach(pc => pc.getSenders().find(x => x.track?.kind === 'video' || x.track === null)?.replaceTrack(nt))
+    st.getVideoTracks().forEach(t => { st.removeTrack(t); t.stop() })
+    st.addTrack(nt)
+    setLocal(new MediaStream(st.getTracks()))
+  }
   async function flip() {
     const old = localRef.current?.getVideoTracks()[0]
     if (!old || !localRef.current) return
     const next = facing === 'user' ? 'environment' : 'user'
+    const oldId = old.getSettings().deviceId
+    old.stop() // phones usually can't open a second camera while the first is still running
+    const cam = (c: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video: c }).then(s => s.getVideoTracks()[0])
     try {
-      const nt = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next } } })).getVideoTracks()[0]
-      nt.enabled = !camOff
-      pcs.current.forEach(pc => pc.getSenders().find(x => x.track?.kind === 'video')?.replaceTrack(nt))
-      localRef.current.removeTrack(old); old.stop(); localRef.current.addTrack(nt)
-      setLocal(new MediaStream(localRef.current.getTracks())); setFacing(next)
-    } catch { setErr('Could not switch the camera.') }
+      let nt: MediaStreamTrack
+      try { nt = await cam({ facingMode: { exact: next } }) }
+      catch {
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')
+        const other = cams.find(d => d.deviceId && d.deviceId !== oldId)
+        if (!other) throw new Error('no other camera')
+        nt = await cam({ deviceId: { exact: other.deviceId } })
+      }
+      applyTrack(nt); setFacing(next)
+    } catch {
+      try { applyTrack(await cam({ facingMode: facing })) } catch { /* camera lost */ }
+      setErr('Could not switch the camera on this device.')
+    }
   }
 
   useEffect(() => { if (autoJoin && !joinedRef.current) join(autoJoin.video, false) }, [autoJoin?.n])
