@@ -52,6 +52,9 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
+  const [outbox, setOutbox] = useState<Record<string, boolean>>({}) // messages not yet confirmed by the server -> failed?
+  const lp = useRef<{ t?: number; x: number; y: number }>({ x: 0, y: 0 })
+  const outboxRef = useRef(outbox); outboxRef.current = outbox
   const [view, setView] = useState<'chat' | 'side'>('side')
   const [err, setErr] = useState('')
   const [filter, setFilter] = useState('')
@@ -100,7 +103,8 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
           async ({ new: n }) => {
             const m = n as Msg
-            setMsgs(cur => cur.some(x => x.id === m.id) ? cur : [...cur, m])
+            setMsgs(cur => cur.some(x => x.id === m.id) ? cur.map(x => x.id === m.id ? m : x) : [...cur, m])
+            setOutbox(o => { if (!(m.id in o)) return o; const n = { ...o }; delete n[m.id]; return n })
             setTyping(cur => cur[m.conversation_id]?.[m.sender_id] ? { ...cur, [m.conversation_id]: { ...cur[m.conversation_id], [m.sender_id]: 0 } } : cur)
             if (!names[m.sender_id]) loadConvs()
           })
@@ -181,6 +185,10 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
     supabase.rpc('note_device', { did: deviceId(), lbl: deviceLabel() }).then(({ data }) => {
       if (data === true) setNotice(`You signed in on a new device (${deviceLabel()}). If this wasn't you, change your password in your profile.`)
     })
+  }, [])
+
+  useEffect(() => {
+    if (!localStorage.getItem('maar_tip_hold')) { localStorage.setItem('maar_tip_hold', '1'); setNotice('Tip: press and hold a message to copy, edit or delete it.') }
   }, [])
 
   useEffect(() => { supabase.rpc('mark_delivered') }, [msgs.length]) // my app has received everything sent to me
@@ -269,14 +277,50 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs.length, view, active])
 
+  async function push(id: string, conv: string, body: string) {
+    const { error } = await supabase.from('messages').insert({ id, conversation_id: conv, sender_id: me.id, body })
+    if (error && error.code !== '23505') setOutbox(o => ({ ...o, [id]: true })) // could not reach the server: keep it, mark as not sent
+    else setOutbox(o => { const n = { ...o }; delete n[id]; return n })
+  }
+  function retry(id: string) {
+    const m = msgs.find(x => x.id === id)
+    if (!m) return
+    setOutbox(o => ({ ...o, [id]: false })); push(id, m.conversation_id, m.body ?? '')
+  }
+  const retryRef = useRef(retry); retryRef.current = retry
+  useEffect(() => { // the connection came back: resend whatever failed
+    const on = () => Object.entries(outboxRef.current).filter(([, failed]) => failed).forEach(([id]) => retryRef.current(id))
+    window.addEventListener('online', on)
+    return () => window.removeEventListener('online', on)
+  }, [])
+
   async function send(e: React.FormEvent) {
     e.preventDefault()
     const body = text.trim()
     if (!body || !active) return
     setText(''); setErr('')
-    const { error } = await supabase.from('messages').insert({ conversation_id: active, sender_id: me.id, body })
-    if (error) { setErr('Message not sent. Try again.'); setText(body) }
+    const id = crypto.randomUUID()
+    setMsgs(cur => [...cur, { id, sender_id: me.id, body, edited_at: null, deleted_at: null, created_at: new Date().toISOString(), conversation_id: active }])
+    setOutbox(o => ({ ...o, [id]: false }))
+    push(id, active, body)
   }
+
+  // press and hold (or right-click, or the menu key) on a message opens its options, like WhatsApp
+  const press = (m: Msg) => (m.deleted_at || editing === m.id) ? {} : {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button > 0) return
+      lp.current.x = e.clientX; lp.current.y = e.clientY
+      window.clearTimeout(lp.current.t)
+      lp.current.t = window.setTimeout(() => { navigator.vibrate?.(15); setMenu(m.id) }, 420)
+    },
+    onPointerMove: (e: React.PointerEvent) => { if (Math.hypot(e.clientX - lp.current.x, e.clientY - lp.current.y) > 10) window.clearTimeout(lp.current.t) },
+    onPointerUp: () => window.clearTimeout(lp.current.t),
+    onPointerLeave: () => window.clearTimeout(lp.current.t),
+    onPointerCancel: () => window.clearTimeout(lp.current.t),
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); window.clearTimeout(lp.current.t); setMenu(m.id) },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); setMenu(m.id) } },
+  }
+
   async function saveEdit(id: string) {
     const body = draft.trim()
     if (!body) return
@@ -310,6 +354,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
     return c.kind === 'private' ? 'typing' : t.length === 1 ? `${names[t[0]] ?? 'Someone'} is typing` : `${t.length} people are typing`
   }
   const tickOf = (m: Msg): 'sent' | 'delivered' | 'read' => {
+    if (m.id in outbox) return 'sent' // still on this phone only
     const conv = convs.find(c => c.id === m.conversation_id)
     const need = conv?.kind === 'private' ? 1 : Math.max(0, (members[m.conversation_id] ?? []).filter(x => x.user_id !== m.sender_id).length)
     const r = Object.values(receipts[m.id] ?? {})
@@ -386,8 +431,8 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             return (
               <li key={m.id} className="item">
                 {newDay && <div className="day"><span>{dayLabel(m.created_at)}</span></div>}
-                <div className={`row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''}`}>
-                  <div className="bubble">
+                <div className={`row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''} ${menu === m.id ? 'sel' : ''}`}>
+                  <div className="bubble" tabIndex={0} aria-haspopup="menu" {...press(m)}>
                     {!mine && first && isGroup && <button className="who" onClick={() => setSheet(m.sender_id)}>{names[m.sender_id] ?? 'Member'}</button>}
                     {!m.deleted_at && atts.filter(a => a.message_id === m.id).map(a => <AttView key={a.id} a={a} url={urls[a.id]} />)}
                     {m.deleted_at ? <i className="gone">🚫 This message was deleted</i>
@@ -398,8 +443,6 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
                         </form>
                       ) : <span className="txt">{m.body}</span>}
                     {editing !== m.id && <span className="stamp">{m.edited_at && !m.deleted_at && 'edited '}{time(m.created_at)}{mine && !m.deleted_at && <Ticks state={tickOf(m)} />}</span>}
-                    {!m.deleted_at && editing !== m.id && (
-                      <button className="chev" aria-label="Message options" aria-expanded={menu === m.id} onClick={() => setMenu(menu === m.id ? null : m.id)}>⌄</button>)}
                     {menu === m.id && (<>
                       <div className="scrim" onClick={() => setMenu(null)} />
                       <div className="menu" role="menu">
@@ -407,6 +450,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
                         {mine && (m.body || !atts.some(x => x.message_id === m.id)) && <button role="menuitem" onClick={() => open(m)}>Edit</button>}
                         {mine && <button role="menuitem" className="danger" onClick={() => remove(m.id)}>Delete for everyone</button>}
                       </div></>)}
+                    {mine && outbox[m.id] === true && <button className="retry" onClick={() => retry(m.id)}>Not sent. Tap to retry</button>}
                   </div>
                 </div>
               </li>)

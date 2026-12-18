@@ -253,3 +253,10 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .ghost.wide{width:100%;margin-top:8px}
 .sheet .save.danger{background:#7a1520;margin-top:10px}
 .trow input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);flex:none}
+
+/* long-press messages */
+.bubble{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;outline-offset:2px}
+.row.sel .bubble{box-shadow:0 0 0 2px #ffffff80}
+.menu{top:100%!important;right:auto!important;left:0}
+.row.mine .menu{left:auto;right:0!important}
+.retry{display:block;clear:both;margin-top:6px;background:transparent;border:0;color:#ffb3ba;font-size:.78rem;text-decoration:underline;padding:4px 0;min-height:32px}
