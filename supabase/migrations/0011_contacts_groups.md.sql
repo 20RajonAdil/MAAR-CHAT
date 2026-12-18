@@ -1,0 +1,3 @@
+-- Applied via Supabase MCP as 'whatsapp_style_contacts_groups': contacts + blocks tables, find_user/create_group/group_* RPCs,
+-- profile visibility limited to people you know, shared room closed (only private chats and groups are readable),
+-- register_profile(name, uname) with no access code, existing members saved as each other's contacts.

@@ -6,9 +6,11 @@ import { answeredCall, initPush, isNativeApp } from './push'
 import { deviceId, deviceLabel } from './device'
 import { Att, AttView, MAX_BYTES, isAudio, isImg, isVid, uploadFile } from './Attachments'
 import Recorder from './Recorder'
+import NewChat from './NewChat'
+import GroupSheet from './GroupSheet'
 
 export type Profile = { id: string; numeric_id: number; display_name: string; username: string; is_admin: boolean }
-type Conv = { id: string; kind: 'shared' | 'private'; other?: string }
+type Conv = { id: string; kind: 'shared' | 'private' | 'group'; name?: string; other?: string }
 type Msg = { id: string; sender_id: string; body: string | null; edited_at: string | null; deleted_at: string | null; created_at: string; conversation_id: string }
 
 const dayLabel = (s: string) => {
@@ -52,7 +54,12 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const [menu, setMenu] = useState<string | null>(null)
   const [view, setView] = useState<'chat' | 'side'>('side')
   const [err, setErr] = useState('')
-  const [tab, setTab] = useState<'people' | 'chats'>('people')
+  const [filter, setFilter] = useState('')
+  const [showNew, setShowNew] = useState(false)
+  const [showGroup, setShowGroup] = useState(false)
+  const [members, setMembers] = useState<Record<string, { user_id: string; role: string }[]>>({})
+  const [contactIds, setContactIds] = useState<string[]>([])
+  const [blocked, setBlocked] = useState<string[]>([])
   const [notice, setNotice] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
   const [receipts, setReceipts] = useState<Record<string, Record<string, boolean>>>({}) // message -> person -> has read it
@@ -61,15 +68,19 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const lastTyping = useRef(0)
 
   async function loadConvs() {
-    const [{ data: cs }, { data: mem }, { data: p }] = await Promise.all([
-      supabase.from('conversations').select('id, kind'),
-      supabase.from('conversation_members').select('conversation_id, user_id'),
+    const [{ data: cs }, { data: mem }, { data: p }, { data: ct }, { data: bl }] = await Promise.all([
+      supabase.from('conversations').select('id, kind, name'),
+      supabase.from('conversation_members').select('conversation_id, user_id, role'),
       supabase.from('profiles').select('id, display_name, numeric_id, username, is_admin, avatar_url, about, location, created_at'),
+      supabase.from('contacts').select('contact_id'),
+      supabase.from('blocks').select('blocked_id'),
     ])
     setProfs(Object.fromEntries((p ?? []).map(x => [x.id, x as Prof])))
     setNames(Object.fromEntries((p ?? []).map(x => [x.id, x.display_name])))
     setNums(Object.fromEntries((p ?? []).map(x => [x.id, x.numeric_id])))
-    const list: Conv[] = (cs ?? []).map(c => ({ id: c.id, kind: c.kind, other: (mem ?? []).find(x => x.conversation_id === c.id && x.user_id !== me.id)?.user_id }))
+    setContactIds((ct ?? []).map(x => x.contact_id)); setBlocked((bl ?? []).map(x => x.blocked_id))
+    setMembers((mem ?? []).reduce((acc, m) => { (acc[m.conversation_id] ??= []).push({ user_id: m.user_id, role: m.role }); return acc }, {} as Record<string, { user_id: string; role: string }[]>))
+    const list: Conv[] = (cs ?? []).filter(c => c.kind !== 'shared').map(c => ({ id: c.id, kind: c.kind, name: c.name ?? undefined, other: (mem ?? []).find(x => x.conversation_id === c.id && x.user_id !== me.id)?.user_id }))
     setConvs(list)
     return list
   }
@@ -77,10 +88,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   useEffect(() => {
     const subs: ReturnType<typeof supabase.channel>[] = []
     ;(async () => {
-      const list = await loadConvs()
-      const shared = list.find(c => c.kind === 'shared')
-      if (!shared) return setErr('Shared room not found.')
-      setActive(shared.id)
+      await loadConvs()
       pickUpCall()
       const { data: m } = await supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(500)
       setMsgs((m ?? []).reverse())
@@ -207,8 +215,8 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
     typingCh.current[active]?.send({ type: 'broadcast', event: 'typing', payload: { uid: me.id } })
   }
 
-  useEffect(() => { // the open chat vanished (for example, the other member was deleted): go back to the shared room
-    if (convs.length && !convs.some(c => c.id === active)) { const s = convs.find(c => c.kind === 'shared'); if (s) setActive(s.id) }
+  useEffect(() => { // the open chat vanished (left the group, member deleted…): go back to the list
+    if (active && !convs.some(c => c.id === active)) { setActive(''); setView('side') }
   }, [convs])
 
   useEffect(() => { // mark the open chat as read, and start unknown chats at "read"
@@ -254,9 +262,9 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
     const { data, error } = await supabase.rpc('open_private_chat', { other_numeric_id: numeric })
     if (error || !data) {
       const t = error?.message ?? ''
-      return setStartErr(t.includes('not found') ? 'No member has that ID.' : t.includes('yourself') ? 'That is your own ID.' : 'Could not open the chat. Try again.')
+      return setErr(t.includes('not found') ? 'No member has that ID.' : t.includes('yourself') ? 'That is your own ID.' : t.includes('blocked') ? 'You cannot message this person.' : 'Could not open the chat. Try again.')
     }
-    await loadConvs(); setActive(data as string); setView('chat'); setIdInput('')
+    await loadConvs(); setActive(data as string); setView('chat'); setIdInput(''); setShowNew(false)
   }
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs.length, view, active])
@@ -290,9 +298,10 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
 
   const myName = names[me.id] ?? me.display_name
   const activeConv = convs.find(c => c.id === active)
-  const isShared = activeConv?.kind !== 'private'
-  const title = isShared ? 'MAAR Room' : names[activeConv?.other ?? ''] ?? 'Member'
-  const sub = isShared ? `${online.size} online` : `${profs[activeConv?.other ?? '']?.username ? '@' + profs[activeConv?.other ?? ''].username + ' · ' : ''}${online.has(activeConv?.other ?? '') ? 'online' : 'offline'}`
+  const isGroup = activeConv?.kind === 'group'
+  const nameOf = (c: Conv) => c.kind === 'group' ? c.name ?? 'Group' : names[c.other ?? ''] ?? 'Member'
+  const title = activeConv ? nameOf(activeConv) : ''
+  const sub = isGroup ? `${(members[active] ?? []).length} members` : `${profs[activeConv?.other ?? '']?.username ? '@' + profs[activeConv?.other ?? ''].username + ' · ' : ''}${online.has(activeConv?.other ?? '') ? 'online' : 'offline'}`
   const typers = (convId: string) => Object.entries(typing[convId] ?? {}).filter(([, until]) => until > Date.now()).map(([uid]) => uid)
   const typingText = (c: Conv | undefined) => {
     if (!c) return ''
@@ -302,7 +311,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   }
   const tickOf = (m: Msg): 'sent' | 'delivered' | 'read' => {
     const conv = convs.find(c => c.id === m.conversation_id)
-    const need = conv?.kind === 'private' ? 1 : Object.values(profs).filter(x => x.id !== m.sender_id && x.created_at <= m.created_at).length
+    const need = conv?.kind === 'private' ? 1 : Math.max(0, (members[m.conversation_id] ?? []).filter(x => x.user_id !== m.sender_id).length)
     const r = Object.values(receipts[m.id] ?? {})
     if (need > 0 && r.filter(Boolean).length >= need) return 'read'
     if (need > 0 && r.length >= need) return 'delivered'
@@ -312,9 +321,19 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
   const shown = msgs.filter(m => m.conversation_id === active)
   const lastOf = (id: string) => [...msgs].reverse().find(m => m.conversation_id === id && !m.deleted_at)
   const unread = (id: string) => msgs.filter(m => m.conversation_id === id && m.sender_id !== me.id && !m.deleted_at && m.created_at > (seen[id] ?? '9')).length
-  const ordered = [...convs].sort((a, b) => (a.kind === 'shared' ? -1 : b.kind === 'shared' ? 1 : (lastOf(b.id)?.created_at ?? '').localeCompare(lastOf(a.id)?.created_at ?? '')))
-  const people = Object.values(profs).filter(x => x.id !== me.id).sort((a, b) => Number(online.has(b.id)) - Number(online.has(a.id)) || a.display_name.localeCompare(b.display_name))
-  const sharedConv = convs.find(c => c.kind === 'shared')
+  const ordered = [...convs].sort((a, b) => (lastOf(b.id)?.created_at ?? '0').localeCompare(lastOf(a.id)?.created_at ?? '0'))
+  const contactProfs = contactIds.map(id => profs[id]).filter(Boolean) as Prof[]
+  const toggleBlock = async (id: string) => {
+    const isB = blocked.includes(id)
+    await supabase.rpc(isB ? 'unblock_user' : 'block_user', { uid: id })
+    setBlocked(cur => isB ? cur.filter(x => x !== id) : [...cur, id])
+  }
+  const createGroup = async (gname: string, ids: string[]) => {
+    const { data, error } = await supabase.rpc('create_group', { gname, member_ids: ids })
+    if (error || !data) return 'Could not create the group. Check the name and try again.'
+    await loadConvs(); setActive(data as string); setView('chat'); setShowNew(false)
+    return null
+  }
   const totalUnread = convs.filter(c => c.id !== active || view === 'side').reduce((n, c) => n + unread(c.id), 0)
   const open = (m: Msg) => { setMenu(null); setEditing(m.id); setDraft(m.body ?? '') }
 
@@ -326,59 +345,34 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
           <div className="grow"><b>{myName}</b><small>@{me.username} · ID {me.numeric_id}</small></div>
           <button className="ghost" onClick={() => navigator.clipboard.writeText(String(me.numeric_id))}>Copy ID</button>
         </div>
-        <form className="findid" onSubmit={e => {
-          e.preventDefault()
-          const raw = idInput.trim(), q = raw.replace(/^@/, '').toLowerCase()
-          if (!raw.startsWith('@') && /^\d+$/.test(q)) return startChat(Number(q))
-          const hit = Object.values(profs).find(x => x.username === q)
-          if (hit) startChat(hit.numeric_id); else setStartErr('No member has that username or ID.')
-        }}>
-          <input value={idInput} onChange={e => setIdInput(e.target.value)} placeholder="Find by @username or ID" aria-label="Username or member ID" autoCapitalize="none" />
-          <button className="ghost" disabled={!idInput.trim()}>Chat</button>
-        </form>
-        {startErr && <p role="alert" className="err pad">{startErr}</p>}
-        <div className="tabs2" role="group" aria-label="Sidebar view">
-          <button aria-pressed={tab === 'people'} className={tab === 'people' ? 'on' : ''} onClick={() => setTab('people')}>People · {people.length + 1}</button>
-          <button aria-pressed={tab === 'chats'} className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')}>Chats{totalUnread > 0 && <span className="badge" aria-label={`${totalUnread} unread`}>{totalUnread}</span>}</button>
+        <div className="sidetools">
+          <input className="chatsearch" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search your chats" aria-label="Search your chats" />
         </div>
-        {tab === 'people' ? (
-          <ul className="people">
-            <li><div className="prow"><button className="pmain" onClick={() => { if (sharedConv) { setActive(sharedConv.id); setView('chat') } }}>
-              <img src="/logo.svg" alt="" width={48} height={48} style={{ borderRadius: '50%' }} />
-              <div className="grow"><b>MAAR Room</b>{sharedConv && typers(sharedConv.id).length ? <small className="typing">{typingText(sharedConv)}<Dots /></small> : <small>Group chat · {online.size} online</small>}</div></button></div></li>
-            {people.map(p => (
-              <li key={p.id}><div className="prow">
-                <button className="pmain" onClick={() => startChat(p.numeric_id)} aria-label={`Chat with ${p.display_name}, @${p.username}, ${online.has(p.id) ? 'online' : 'offline'}`}>
-                  <Avatar name={p.display_name} url={p.avatar_url} online={online.has(p.id)} />
-                  <div className="grow"><b>{p.display_name}{p.is_admin && <span className="tag">admin</span>}</b>{(() => { const pc = convs.find(c => c.kind === 'private' && c.other === p.id); return pc && typers(pc.id).length ? <small className="typing">typing<Dots /></small> : <small>@{p.username} · {online.has(p.id) ? 'online' : 'offline'}</small> })()}</div>
-                </button>
-                <button className="icon info" onClick={() => setSheet(p.id)} aria-label={`View ${p.display_name}'s profile`}>ⓘ</button>
-              </div></li>))}
-            {people.length === 0 && <li className="empty2">No one else has joined yet.</li>}
-          </ul>
-        ) : (
-          <ul className="chats">
-          {ordered.map(c => {
-            const l = lastOf(c.id), n = unread(c.id), nm = c.kind === 'shared' ? 'MAAR Room' : names[c.other ?? ''] ?? 'Member'
+        <ul className="chats">
+          {ordered.filter(c => !filter.trim() || nameOf(c).toLowerCase().includes(filter.trim().toLowerCase())).map(c => {
+            const l = lastOf(c.id), n = unread(c.id), nm = nameOf(c)
             return (
               <li key={c.id}><button className={`chatitem ${c.id === active ? 'active' : ''}`} onClick={() => { setActive(c.id); setView('chat') }}>
-                {c.kind === 'shared' ? <img src="/logo.svg" alt="" width={48} height={48} /> : <Avatar name={nm} url={profs[c.other ?? '']?.avatar_url} online={online.has(c.other ?? '')} />}
-                <div className="grow"><b>{nm}</b>{typers(c.id).length ? <small className="typing">{typingText(c)}<Dots /></small> : <small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'shared' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? (atts.some(x => x.message_id === l.id && isAudio(x.mime)) ? '🎤 Voice message' : '📎 File')}` : 'No messages yet'}</small>}</div>
+                {c.kind === 'group' ? <span className="av grp" aria-hidden>{nm.slice(0, 1).toUpperCase()}</span> : <Avatar name={nm} url={profs[c.other ?? '']?.avatar_url} online={online.has(c.other ?? '')} />}
+                <div className="grow"><b>{nm}</b>{typers(c.id).length ? <small className="typing">{typingText(c)}<Dots /></small> : <small>{l ? `${l.sender_id === me.id ? 'You: ' : c.kind === 'group' ? (names[l.sender_id] ?? 'Member') + ': ' : ''}${l.body ?? (atts.some(x => x.message_id === l.id && isAudio(x.mime)) ? '🎤 Voice message' : '📎 File')}` : c.kind === 'group' ? 'Group created' : 'No messages yet'}</small>}</div>
                 <div className="meta2">{l && <time>{time(l.created_at)}</time>}{n > 0 && c.id !== active && <span className="badge" aria-label={`${n} unread`}>{n}</span>}</div>
               </button></li>)
           })}
+          {ordered.length === 0 && <li className="empty2"><b>No chats yet</b><br />Tap the red + button to find a friend by @username or ID, or to start a group.</li>}
         </ul>
-        )}
+        <button className="fab" onClick={() => setShowNew(true)} aria-label="New chat or group">+</button>
         <footer className="credit">{!isNativeApp && <a className="dl" href="https://github.com/20RajonAdil/MAAR-CHAT/releases/latest/download/maar-chat.apk">Download the Android app</a>}<div>MAAR Chat — Created and Developed by Md Adil Rajon</div></footer>
       </aside>
 
       <section className="main">
+        {!active && <div className="nochat"><img src="/logo.svg" alt="" width={96} height={96} /><h2>MAAR Chat</h2><p>Pick a chat on the left, or tap + to find someone by @username or ID.</p></div>}
+        {active && (<>
         <header className="mainhead">
           <button className="icon back" aria-label="Back to chats and members" onClick={() => setView('side')}>
             <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          <button className="headbtn" onClick={() => !isShared && activeConv?.other && setSheet(activeConv.other)} aria-label={isShared ? title : `View ${title}'s profile`}>
-            {isShared ? <img src="/logo.svg" alt="" width={40} height={40} /> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
+          <button className="headbtn" onClick={() => isGroup ? setShowGroup(true) : activeConv?.other && setSheet(activeConv.other)} aria-label={isGroup ? `${title}, group info` : `View ${title}'s profile`}>
+            {isGroup ? <span className="av grp" aria-hidden>{title.slice(0, 1).toUpperCase()}</span> : <Avatar name={title} url={profs[activeConv?.other ?? '']?.avatar_url} online={online.has(activeConv?.other ?? '')} />}
             <div className="grow"><b>{title}</b>{activeTyping ? <small className="typing">{activeTyping}<Dots /></small> : <small>{sub}</small>}</div>
           </button>
           {active && <Call key={active} me={me} convId={active} profs={profs} title={title} autoJoin={joinReq && joinReq.conv === active ? joinReq : null} />}
@@ -394,7 +388,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
                 {newDay && <div className="day"><span>{dayLabel(m.created_at)}</span></div>}
                 <div className={`row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''}`}>
                   <div className="bubble">
-                    {!mine && first && isShared && <button className="who" onClick={() => setSheet(m.sender_id)}>{names[m.sender_id] ?? 'Member'}</button>}
+                    {!mine && first && isGroup && <button className="who" onClick={() => setSheet(m.sender_id)}>{names[m.sender_id] ?? 'Member'}</button>}
                     {!m.deleted_at && atts.filter(a => a.message_id === m.id).map(a => <AttView key={a.id} a={a} url={urls[a.id]} />)}
                     {m.deleted_at ? <i className="gone">🚫 This message was deleted</i>
                       : editing === m.id ? (
@@ -437,6 +431,7 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
             </button>
           ) : <Recorder onSend={(f, ms) => sendFiles([f], ms)} onError={setErr} />}
         </form>
+        </>)}
       </section>
       {notice && (
         <div className="notice" role="status">
@@ -446,14 +441,20 @@ export default function Chat({ me, onSignOut }: { me: Profile; onSignOut: () => 
       {sheet && profs[sheet] && (
         <ProfileSheet key={sheet} p={profs[sheet]} isMe={sheet === me.id} meAdmin={me.is_admin} onSignOut={onSignOut}
           onDeleted={id => { setSheet(null); setProfs(cur => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id))); loadConvs() }} online={online.has(sheet)} onClose={() => setSheet(null)}
+          blocked={blocked.includes(sheet)} onBlock={sheet === me.id ? undefined : () => toggleBlock(sheet)}
           onMessage={() => { const n = profs[sheet].numeric_id; setSheet(null); startChat(n) }}
           onSaved={x => { setProfs(cur => ({ ...cur, [x.id]: x })); setNames(cur => ({ ...cur, [x.id]: x.display_name })) }} />)}
+      {showNew && <NewChat contacts={contactProfs} online={online} onClose={() => setShowNew(false)} onChat={startChat} onCreateGroup={createGroup}
+        onRemoveContact={async id => { await supabase.from('contacts').delete().eq('owner_id', me.id).eq('contact_id', id); loadConvs() }} />}
+      {showGroup && activeConv?.kind === 'group' && <GroupSheet conv={{ id: activeConv.id, name: activeConv.name ?? 'Group' }} members={members[activeConv.id] ?? []} profs={profs} meId={me.id}
+        contacts={contactProfs} online={online} onClose={() => setShowGroup(false)} onChanged={loadConvs} onLeft={() => { setShowGroup(false); setActive(''); setView('side'); loadConvs() }}
+        onProfile={id => { setShowGroup(false); setSheet(id) }} />}
       {incoming && (
         <div className="incoming" role="alertdialog" aria-label="Incoming call">
           <p className="inapp">MAAR Chat {incoming.video ? 'video' : 'audio'} call</p>
           <div className="inrings"><div className="bigav">{profs[incoming.caller_id]?.avatar_url ? <img src={profs[incoming.caller_id].avatar_url!} alt="" /> : <span aria-hidden>{(names[incoming.caller_id] ?? '?').slice(0, 1).toUpperCase()}</span>}</div></div>
           <h2>{names[incoming.caller_id] ?? 'Someone'}</h2>
-          <p className="insub">{convs.find(c => c.id === incoming.conversation_id)?.kind === 'shared' ? 'MAAR Room · ' : ''}is calling you…</p>
+          <p className="insub">{convs.find(c => c.id === incoming.conversation_id)?.kind === 'group' ? `${convs.find(c => c.id === incoming.conversation_id)?.name} · ` : ''}is calling you…</p>
           <div className="inacts">
             <div><button className="decline" aria-label="Decline call" onClick={() => setIncoming(null)}>✕</button><span>Decline</span></div>
             <div><button className="answer" aria-label="Answer call" onClick={() => { setActive(incoming.conversation_id); setView('chat'); setJoinReq({ conv: incoming.conversation_id, video: incoming.video, n: Date.now() }); setIncoming(null) }}>{incoming.video ? '🎥' : '📞'}</button><span>Answer</span></div>

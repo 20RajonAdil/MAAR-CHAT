@@ -21,7 +21,6 @@ export default function App() {
   const [step, setStep] = useState<Step>('loading')
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [me, setMe] = useState<Profile | null>(null)
-  const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [pw, setPw] = useState('')
@@ -66,8 +65,6 @@ export default function App() {
     if (!USERNAME_RE.test(u)) return fail(USER_HINT)
     if (pw.length < 8) return fail('Password must be at least 8 characters.')
     if (pw !== pw2) return fail('The two passwords do not match.')
-    const ok = await supabase.functions.invoke('verify-access-code', { body: { code } })
-    if (ok.error || !ok.data?.ok) return fail('That access code is not correct. Check it and try again.')
     const { data: free } = await supabase.rpc('username_available', { u })
     if (free === false) return fail(`@${u} is already taken. Pick another username.`)
     let { data, error } = await supabase.auth.signUp({ email: emailFor(u), password: pw })
@@ -77,7 +74,7 @@ export default function App() {
       data = r.data as typeof data; error = r.error
     }
     if (error || !data?.session) return fail(error ? 'Could not create your account. Try again.' : 'Account setup is not finished: the app owner must turn off "Confirm email" in Supabase.')
-    const reg = await supabase.rpc('register_profile', { code, name: n, uname: u })
+    const reg = await supabase.rpc('register_profile', { name: n, uname: u })
     if (reg.error || !reg.data) {
       await supabase.auth.signOut()
       return fail(/taken/.test(reg.error?.message ?? '') ? `@${u} is already taken. Pick another username.` : 'Registration failed. Check your details and try again.')
@@ -132,7 +129,7 @@ export default function App() {
         </form>
       ) : mode === 'signin' ? (
         <form onSubmit={signIn}>
-          <p>Sign in to join the chat.</p>
+          <p>Sign in to your account.</p>
           <label htmlFor="u">Username</label>
           <input id="u" className="plain" autoComplete="username" autoCapitalize="none" placeholder="@adil" maxLength={21} value={username} onChange={e => setUsername(e.target.value)} />
           <label htmlFor="p">Password</label>
@@ -144,8 +141,6 @@ export default function App() {
       ) : (
         <form onSubmit={signUp}>
           <p>Create your account.</p>
-          <label htmlFor="c">Access code</label>
-          <input id="c" inputMode="numeric" autoComplete="off" value={code} onChange={e => setCode(e.target.value)} />
           <label htmlFor="n">Display name</label>
           <input id="n" className="plain" autoComplete="nickname" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
           <label htmlFor="su">Username (like @adil)</label>
@@ -155,7 +150,7 @@ export default function App() {
           <label htmlFor="sp2">Repeat password</label>
           <input id="sp2" type="password" className="plain" autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} />
           <p role="alert" className="err">{error}</p>
-          <button disabled={busy || !code || !name.trim() || !username || !pw}>{busy ? 'Creating…' : 'Create account'}</button>
+          <button disabled={busy || !name.trim() || !username || !pw}>{busy ? 'Creating…' : 'Create account'}</button>
           <button type="button" className="link" onClick={() => { setMode('signin'); setError('') }}>I already have an account</button>
         </form>
       )}

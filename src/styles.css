@@ -226,3 +226,30 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .inacts button{min-width:0!important;width:72px;height:72px;padding:0!important;border-radius:50%!important;font-size:1.7rem;display:grid;place-items:center}
 @media (prefers-reduced-motion:reduce){.inrings{animation:none}}
 .cmain .ctilefill{display:none}
+
+/* ===== contacts, groups, new chat ===== */
+.side{position:relative}
+.sidetools{padding:10px 14px}
+.chatsearch{width:100%;padding:10px 16px;border-radius:22px;border:0;background:#2a2a2a;color:#fff;font-size:16px}
+.chats{flex:1;overflow-y:auto}
+.fab{position:absolute;right:18px;bottom:78px;width:58px;height:58px;border-radius:18px;border:0;background:var(--red);color:#fff;font-size:2rem;line-height:1;box-shadow:0 6px 18px #000a;z-index:3}
+.av.grp,.bigav.grp{background:linear-gradient(135deg,#d6202f,#6d0f18)}
+.av.grp{width:40px;height:40px;flex:none}
+.chatitem .av,.mainhead .av{flex:none}
+.nochat{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:24px;color:var(--muted)}
+.nochat h2{color:#fff;margin:8px 0 0}.nochat p{max-width:320px;margin:0}
+.sheet.left{text-align:left}
+.sheet.left h2{margin:4px 0 12px}.sheet h3{font-size:.8rem;color:var(--muted);font-weight:600;margin:18px 0 6px}
+.findbox{display:flex;gap:8px;margin-bottom:8px}
+.findbox input{flex:1;min-width:0;padding:12px;border-radius:12px;border:1px solid #444;background:#111;color:#fff;font-size:16px}
+.findbox .save{margin:0;width:auto;padding:0 18px}
+.hint{color:var(--muted);font-size:.9rem;margin:6px 0}
+.trow{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border:0;background:transparent;color:inherit;border-radius:12px;text-align:left;min-height:56px;cursor:pointer}
+.trow:hover{background:#222}.trow small{display:block;color:var(--muted)}
+.tlist{list-style:none;margin:0;padding:0}.tlist li{display:flex;align-items:center;gap:6px}.tlist li .trow{flex:1;min-width:0}
+.pill{background:var(--red);border-radius:99px;padding:6px 12px;font-size:.8rem;font-weight:700}
+.plainlabel{display:flex;flex-direction:column;gap:6px;font-size:.85rem;color:#ccc}
+.plainlabel input{padding:12px;border-radius:10px;border:1px solid #444;background:#111;color:#fff;font-size:16px}
+.ghost.wide{width:100%;margin-top:8px}
+.sheet .save.danger{background:#7a1520;margin-top:10px}
+.trow input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);flex:none}

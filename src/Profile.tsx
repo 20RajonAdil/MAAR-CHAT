@@ -16,8 +16,8 @@ async function squareJpeg(file: File): Promise<Blob> {
 }
 const oldPath = (url: string | null) => { const i = url?.indexOf('/avatars/') ?? -1; return url && i >= 0 ? url.slice(i + 9) : null }
 
-export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onSaved, onSignOut, onDeleted }:
-  { p: Prof; isMe: boolean; meAdmin: boolean; online: boolean; onClose: () => void; onMessage: () => void; onSaved: (p: Prof) => void; onSignOut: () => void; onDeleted: (id: string) => void }) {
+export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onSaved, onSignOut, onDeleted, blocked, onBlock }:
+  { blocked?: boolean; onBlock?: () => void; p: Prof; isMe: boolean; meAdmin: boolean; online: boolean; onClose: () => void; onMessage: () => void; onSaved: (p: Prof) => void; onSignOut: () => void; onDeleted: (id: string) => void }) {
   const [name, setName] = useState(p.display_name)
   const [about, setAbout] = useState(p.about ?? '')
   const [loc, setLoc] = useState(p.location ?? '')
@@ -112,7 +112,8 @@ export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onS
             <p className="status">{online ? 'Online' : 'Offline'}</p>
             {p.about && <p>{p.about}</p>}
             {p.location && <p><small>Location (set by them)</small><br />{p.location}</p>}
-            <button className="save" onClick={onMessage}>Send message</button>
+            {!blocked && <button className="save" onClick={onMessage}>Send message</button>}
+            {onBlock && <button className="save danger" onClick={onBlock}>{blocked ? 'Unblock this person' : 'Block this person'}</button>}
             {meAdmin && !p.is_admin && <button className="save danger" disabled={busy} onClick={deleteUser}>{busy ? 'Deleting…' : 'Delete this user (admin)'}</button>}
           </>
         )}
