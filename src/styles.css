@@ -260,3 +260,7 @@ button.who{background:transparent;border:0;padding:0;font:inherit;font-size:.8re
 .menu{top:100%!important;right:auto!important;left:0}
 .row.mine .menu{left:auto;right:0!important}
 .retry{display:block;clear:both;margin-top:6px;background:transparent;border:0;color:#ffb3ba;font-size:.78rem;text-decoration:underline;padding:4px 0;min-height:32px}
+
+.authtabs{display:flex;background:#1a1a1a;border-radius:12px;padding:4px;gap:4px;margin-bottom:6px}
+.welcome .authtabs button{flex:1;background:transparent;color:#bbb;border:0;border-radius:9px;padding:11px 8px;font-weight:600;min-height:44px}
+.welcome .authtabs button.on{background:var(--red);color:#fff}
