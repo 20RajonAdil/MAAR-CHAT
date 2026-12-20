@@ -45,6 +45,8 @@ export default function App() {
     return () => sub.subscription.unsubscribe()
   }, [])
 
+  const isMode = (m: 'signin' | 'signup') => mode === m
+
   function fail(msg: string) { setBusy(false); setError(msg) }
 
   async function signIn(e: React.FormEvent) {
@@ -140,8 +142,8 @@ export default function App() {
       ) : mode === 'signin' ? (
         <form onSubmit={signIn}>
           <div className="authtabs" role="tablist" aria-label="Sign in or create an account">
-            <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
-            <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
+            <button type="button" role="tab" aria-selected={isMode('signin')} className={isMode('signin') ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={isMode('signup')} className={isMode('signup') ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
           </div>
           <p>Welcome back. Sign in with your username and password.</p>
           <label htmlFor="u">Username</label>
@@ -155,8 +157,8 @@ export default function App() {
       ) : (
         <form onSubmit={signUp}>
           <div className="authtabs" role="tablist" aria-label="Sign in or create an account">
-            <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
-            <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
+            <button type="button" role="tab" aria-selected={isMode('signin')} className={isMode('signin') ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={isMode('signup')} className={isMode('signup') ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
           </div>
           <p>New here? Pick a name, a username and a password. No code needed.</p>
           <label htmlFor="n">Display name</label>
