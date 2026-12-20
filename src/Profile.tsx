@@ -61,6 +61,15 @@ export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onS
     if (error) return setPwMsg('Could not change your password: ' + error.message)
     setNewPw(''); setPwMsg('Password changed.')
   }
+  const [tempPw, setTempPw] = useState('')
+  async function resetPassword() {
+    if (!confirm(`Reset the password for ${p.display_name} (@${p.username})?\n\nThey will be signed out of nothing, but their old password stops working. You will see a new temporary password once, to give to them.`)) return
+    setBusy(true); setErr(''); setTempPw('')
+    const { data, error } = await supabase.functions.invoke('admin-reset-password', { body: { user_id: p.id } })
+    setBusy(false)
+    if (error || !data?.ok) return setErr(data?.error ?? 'Could not reset the password. Try again.')
+    setTempPw(data.password)
+  }
   async function deleteUser() {
     if (!confirm(`Delete ${p.display_name} (@${p.username}) permanently?\n\nTheir account, messages, private chats and files are removed. This cannot be undone.`)) return
     setBusy(true); setErr('')
@@ -114,6 +123,13 @@ export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onS
             {p.location && <p><small>Location (set by them)</small><br />{p.location}</p>}
             {!blocked && <button className="save" onClick={onMessage}>Send message</button>}
             {onBlock && <button className="save danger" onClick={onBlock}>{blocked ? 'Unblock this person' : 'Block this person'}</button>}
+            {meAdmin && !p.is_admin && <button className="save" disabled={busy} onClick={resetPassword}>Reset password (admin)</button>}
+            {tempPw && (
+              <div className="temppw" role="status">
+                <small>New temporary password for @{p.username}. Shown only once. Tell them to change it under Change password.</small>
+                <code>{tempPw}</code>
+                <button className="ghost" onClick={() => navigator.clipboard.writeText(tempPw)}>Copy</button>
+              </div>)}
             {meAdmin && !p.is_admin && <button className="save danger" disabled={busy} onClick={deleteUser}>{busy ? 'Deleting…' : 'Delete this user (admin)'}</button>}
           </>
         )}
