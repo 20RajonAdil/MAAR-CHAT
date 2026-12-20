@@ -63,7 +63,7 @@ export function ProfileSheet({ p, isMe, meAdmin, online, onClose, onMessage, onS
   }
   const [tempPw, setTempPw] = useState('')
   async function resetPassword() {
-    if (!confirm(`Reset the password for ${p.display_name} (@${p.username})?\n\nThey will be signed out of nothing, but their old password stops working. You will see a new temporary password once, to give to them.`)) return
+    if (!confirm(`Reset the password for ${p.display_name} (@${p.username})?\n\nTheir old password will stop working. You will see a new temporary password once, to give to them.`)) return
     setBusy(true); setErr(''); setTempPw('')
     const { data, error } = await supabase.functions.invoke('admin-reset-password', { body: { user_id: p.id } })
     setBusy(false)
