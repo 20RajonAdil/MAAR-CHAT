@@ -52,7 +52,14 @@ export default function App() {
     const u = clean(username)
     if (!USERNAME_RE.test(u)) return fail('Enter your username (letters, numbers, dots or underscores).')
     const { data, error } = await supabase.auth.signInWithPassword({ email: emailFor(u), password: pw })
-    if (error || !data.user) return fail('Wrong username or password.')
+    if (error || !data.user) {
+      const code = (error as { code?: string } | null)?.code ?? '', msg = error?.message ?? ''
+      if (/fetch|network|load failed/i.test(msg) || error?.name === 'AuthRetryableFetchError') return fail('Cannot reach the server. Check your internet connection and try again.')
+      if (code === 'email_not_confirmed') return fail('This account is not confirmed yet. The app owner must turn off "Confirm email" in Supabase.')
+      if (error?.status === 429 || code === 'over_request_rate_limit') return fail('Too many attempts. Wait a minute and try again.')
+      if (code === 'invalid_credentials') return fail(`No account matches @${u} with that password. New here? Tap "Create account" above.`)
+      return fail('Could not sign in: ' + msg)
+    }
     const p = await loadProfile(data.user.id)
     if (!p) { await supabase.auth.signOut(); return fail('This account no longer exists.') }
     setBusy(false); setPw(''); setMe(p); setStep('chat')
@@ -73,7 +80,10 @@ export default function App() {
       const r = await supabase.auth.signInWithPassword({ email: emailFor(u), password: pw })
       data = r.data as typeof data; error = r.error
     }
-    if (error || !data?.session) return fail(error ? 'Could not create your account. Try again.' : 'Account setup is not finished: the app owner must turn off "Confirm email" in Supabase.')
+    if (error && (/fetch|network|load failed/i.test(error.message) || error.name === 'AuthRetryableFetchError')) return fail('Cannot reach the server. Check your internet connection and try again.')
+    if (error && /signups? (are )?(not allowed|disabled)/i.test(error.message)) return fail('New accounts are switched off right now.')
+    if (error && /rate limit/i.test(error.message)) return fail('Too many attempts. Wait a few minutes and try again.')
+    if (error || !data?.session) return fail(error ? 'Could not create your account: ' + error.message : 'Account setup is not finished: the app owner must turn off "Confirm email" in Supabase.')
     const reg = await supabase.rpc('register_profile', { name: n, uname: u })
     if (reg.error || !reg.data) {
       await supabase.auth.signOut()
@@ -129,7 +139,11 @@ export default function App() {
         </form>
       ) : mode === 'signin' ? (
         <form onSubmit={signIn}>
-          <p>Sign in to your account.</p>
+          <div className="authtabs" role="tablist" aria-label="Sign in or create an account">
+            <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
+          </div>
+          <p>Welcome back. Sign in with your username and password.</p>
           <label htmlFor="u">Username</label>
           <input id="u" className="plain" autoComplete="username" autoCapitalize="none" placeholder="@adil" maxLength={21} value={username} onChange={e => setUsername(e.target.value)} />
           <label htmlFor="p">Password</label>
@@ -140,7 +154,11 @@ export default function App() {
         </form>
       ) : (
         <form onSubmit={signUp}>
-          <p>Create your account.</p>
+          <div className="authtabs" role="tablist" aria-label="Sign in or create an account">
+            <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => { setMode('signin'); setError('') }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => { setMode('signup'); setError('') }}>Create account</button>
+          </div>
+          <p>New here? Pick a name, a username and a password. No code needed.</p>
           <label htmlFor="n">Display name</label>
           <input id="n" className="plain" autoComplete="nickname" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
           <label htmlFor="su">Username (like @adil)</label>
